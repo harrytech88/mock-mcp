@@ -1,0 +1,32 @@
+{
+  "name": "enterprise-mock-suite",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Mock enterprise systems (Mail, Jira, SharePoint, Calendar/Teams, Slack, Confluence, ServiceNow, Workday, Salesforce, Okta) with UI, REST API and MCP server",
+  "scripts": {
+    "dev": "next dev -p 3050",
+    "build": "next build",
+    "start": "next start -p 3050",
+    "typecheck": "tsc --noEmit",
+    "db:seed": "tsx scripts/seed.ts",
+    "db:reset": "tsx scripts/seed.ts --reset",
+    "smoke": "node scripts/smoke.mjs",
+    "mcp:stdio": "node mcp/stdio-bridge.mjs"
+  },
+  "dependencies": {
+    "next": "^16.5.3",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "dotenv": "^18.0.10",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}

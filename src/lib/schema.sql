@@ -1,0 +1,468 @@
+-- Enterprise Mock Suite — database schema (PostgreSQL)
+-- Safe to re-run: drops and recreates all tables.
+
+DROP TABLE IF EXISTS
+  idn_events, idn_app_assignments, idn_apps, idn_group_members, idn_groups,
+  crm_activities, crm_opportunities, crm_leads, crm_contacts, crm_accounts,
+  hr_time_off,
+  itsm_comments, itsm_tickets, itsm_groups,
+  doc_comments, doc_page_versions, doc_pages, doc_spaces,
+  chat_messages, chat_members, chat_channels,
+  cal_chat, cal_attendees, cal_events,
+  sp_shares, sp_versions, sp_items, sp_sites,
+  jira_history, jira_comments, jira_issues, jira_sprints, jira_projects,
+  emails, api_keys, users
+CASCADE;
+
+-- ───────────────────────────── Directory ─────────────────────────────
+CREATE TABLE users (
+  id            SERIAL PRIMARY KEY,
+  email         TEXT UNIQUE NOT NULL,
+  name          TEXT NOT NULL,
+  job_title     TEXT NOT NULL DEFAULT '',
+  department    TEXT NOT NULL DEFAULT '',
+  location      TEXT NOT NULL DEFAULT '',
+  timezone      TEXT NOT NULL DEFAULT 'Asia/Ho_Chi_Minh',
+  manager_email TEXT,
+  employee_id   TEXT,
+  phone         TEXT,
+  hire_date     DATE,
+  employment_type TEXT NOT NULL DEFAULT 'Full-time',
+  status        TEXT NOT NULL DEFAULT 'active',
+  avatar_color  TEXT NOT NULL DEFAULT '#0972d3',
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ───────────────────────────── API keys (bearer auth) ─────────────────────────────
+CREATE TABLE api_keys (
+  id            SERIAL PRIMARY KEY,
+  name          TEXT NOT NULL,
+  description   TEXT NOT NULL DEFAULT '',
+  prefix        TEXT NOT NULL,               -- first characters of the raw key, safe to display
+  key_hash      TEXT UNIQUE NOT NULL,        -- sha256(raw key); the raw key is never stored
+  owner_email   TEXT NOT NULL,               -- acting user for requests made with this key
+  scopes        JSONB NOT NULL DEFAULT '["*"]'::jsonb,
+  status        TEXT NOT NULL DEFAULT 'active', -- active | revoked
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_used_at  TIMESTAMPTZ,
+  expires_at    TIMESTAMPTZ,
+  revoked_at    TIMESTAMPTZ,
+  request_count INT NOT NULL DEFAULT 0
+);
+
+-- ───────────────────────────── Mail ─────────────────────────────
+CREATE TABLE emails (
+  id           SERIAL PRIMARY KEY,
+  mailbox      TEXT NOT NULL,
+  folder       TEXT NOT NULL DEFAULT 'inbox', -- inbox | sent | drafts | archive | trash | spam
+  from_email   TEXT NOT NULL,
+  from_name    TEXT,
+  to_emails    JSONB NOT NULL DEFAULT '[]',
+  cc_emails    JSONB NOT NULL DEFAULT '[]',
+  bcc_emails   JSONB NOT NULL DEFAULT '[]',
+  subject      TEXT NOT NULL DEFAULT '(no subject)',
+  body         TEXT NOT NULL DEFAULT '',
+  importance   TEXT NOT NULL DEFAULT 'normal', -- low | normal | high
+  is_read      BOOLEAN NOT NULL DEFAULT false,
+  is_starred   BOOLEAN NOT NULL DEFAULT false,
+  thread_id    TEXT NOT NULL,
+  in_reply_to  BIGINT REFERENCES emails(id) ON DELETE SET NULL,
+  attachments  JSONB NOT NULL DEFAULT '[]',
+  received_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  sent_at      TIMESTAMPTZ
+);
+CREATE INDEX emails_mailbox_folder_idx ON emails (mailbox, folder, received_at DESC);
+CREATE INDEX emails_thread_idx ON emails (thread_id);
+
+-- ───────────────────────────── Jira ─────────────────────────────
+CREATE TABLE jira_projects (
+  id          SERIAL PRIMARY KEY,
+  key         TEXT UNIQUE NOT NULL,
+  name        TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  lead_email  TEXT,
+  color       TEXT NOT NULL DEFAULT '#0052cc',
+  issue_seq   INT NOT NULL DEFAULT 100,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE jira_sprints (
+  id         SERIAL PRIMARY KEY,
+  project_id INT NOT NULL REFERENCES jira_projects(id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  goal       TEXT NOT NULL DEFAULT '',
+  state      TEXT NOT NULL DEFAULT 'future', -- future | active | closed
+  start_date DATE,
+  end_date   DATE
+);
+
+CREATE TABLE jira_issues (
+  id             SERIAL PRIMARY KEY,
+  key            TEXT UNIQUE NOT NULL,
+  project_id     INT NOT NULL REFERENCES jira_projects(id) ON DELETE CASCADE,
+  summary        TEXT NOT NULL,
+  description    TEXT NOT NULL DEFAULT '',
+  issue_type     TEXT NOT NULL DEFAULT 'Task', -- Task | Bug | Story | Epic | Incident | Sub-task
+  status         TEXT NOT NULL DEFAULT 'To Do', -- To Do | In Progress | In Review | Blocked | Done
+  priority       TEXT NOT NULL DEFAULT 'Medium', -- Highest | High | Medium | Low | Lowest
+  assignee_email TEXT,
+  reporter_email TEXT,
+  labels         JSONB NOT NULL DEFAULT '[]',
+  sprint_id      INT REFERENCES jira_sprints(id) ON DELETE SET NULL,
+  story_points   INT,
+  due_date       DATE,
+  resolution     TEXT,
+  parent_key     TEXT,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX jira_issues_project_idx ON jira_issues (project_id);
+
+CREATE TABLE jira_comments (
+  id          SERIAL PRIMARY KEY,
+  issue_key   TEXT NOT NULL REFERENCES jira_issues(key) ON DELETE CASCADE ON UPDATE CASCADE,
+  author_email TEXT,
+  body        TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE jira_history (
+  id          SERIAL PRIMARY KEY,
+  issue_key   TEXT NOT NULL REFERENCES jira_issues(key) ON DELETE CASCADE ON UPDATE CASCADE,
+  actor_email TEXT,
+  field       TEXT NOT NULL,
+  from_value  TEXT,
+  to_value    TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ───────────────────────────── SharePoint ─────────────────────────────
+CREATE TABLE sp_sites (
+  id          SERIAL PRIMARY KEY,
+  name        TEXT NOT NULL,
+  slug        TEXT UNIQUE NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  owner_email TEXT,
+  color       TEXT NOT NULL DEFAULT '#03787c',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE sp_items (
+  id          SERIAL PRIMARY KEY,
+  site_id     INT NOT NULL REFERENCES sp_sites(id) ON DELETE CASCADE,
+  parent_id   INT REFERENCES sp_items(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  kind        TEXT NOT NULL DEFAULT 'file', -- file | folder
+  mime_type   TEXT,
+  encoding    TEXT NOT NULL DEFAULT 'utf8', -- utf8 | base64
+  size        INT NOT NULL DEFAULT 0,
+  content     TEXT,
+  version     INT NOT NULL DEFAULT 1,
+  created_by  TEXT,
+  modified_by TEXT,
+  description TEXT NOT NULL DEFAULT '',
+  tags        JSONB NOT NULL DEFAULT '[]',
+  is_deleted  BOOLEAN NOT NULL DEFAULT false,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX sp_items_site_idx ON sp_items (site_id, parent_id);
+
+CREATE TABLE sp_versions (
+  id          SERIAL PRIMARY KEY,
+  item_id     INT NOT NULL REFERENCES sp_items(id) ON DELETE CASCADE,
+  version     INT NOT NULL,
+  encoding    TEXT NOT NULL DEFAULT 'utf8',
+  size        INT NOT NULL DEFAULT 0,
+  content     TEXT,
+  modified_by TEXT,
+  comment     TEXT NOT NULL DEFAULT '',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE sp_shares (
+  id         SERIAL PRIMARY KEY,
+  item_id    INT NOT NULL REFERENCES sp_items(id) ON DELETE CASCADE,
+  email      TEXT NOT NULL,
+  role       TEXT NOT NULL DEFAULT 'read', -- read | edit | owner
+  created_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (item_id, email)
+);
+
+-- ───────────────────────────── Calendar / Teams ─────────────────────────────
+CREATE TABLE cal_events (
+  id              SERIAL PRIMARY KEY,
+  title           TEXT NOT NULL,
+  description     TEXT NOT NULL DEFAULT '',
+  location        TEXT NOT NULL DEFAULT '',
+  start_at        TIMESTAMPTZ NOT NULL,
+  end_at          TIMESTAMPTZ NOT NULL,
+  all_day         BOOLEAN NOT NULL DEFAULT false,
+  timezone        TEXT NOT NULL DEFAULT 'Asia/Ho_Chi_Minh',
+  organizer_email TEXT NOT NULL,
+  is_online       BOOLEAN NOT NULL DEFAULT false,
+  meeting_code    TEXT,
+  join_url        TEXT,
+  dial_in         TEXT,
+  status          TEXT NOT NULL DEFAULT 'confirmed', -- confirmed | cancelled
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX cal_events_start_idx ON cal_events (start_at);
+
+CREATE TABLE cal_attendees (
+  id            SERIAL PRIMARY KEY,
+  event_id      INT NOT NULL REFERENCES cal_events(id) ON DELETE CASCADE,
+  email         TEXT NOT NULL,
+  role          TEXT NOT NULL DEFAULT 'required', -- organizer | required | optional
+  response      TEXT NOT NULL DEFAULT 'needsAction', -- needsAction | accepted | tentative | declined
+  responded_at  TIMESTAMPTZ,
+  UNIQUE (event_id, email)
+);
+
+CREATE TABLE cal_chat (
+  id          SERIAL PRIMARY KEY,
+  event_id    INT NOT NULL REFERENCES cal_events(id) ON DELETE CASCADE,
+  author_email TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ───────────────────────────── Slack-style chat ─────────────────────────────
+CREATE TABLE chat_channels (
+  id         SERIAL PRIMARY KEY,
+  name       TEXT UNIQUE NOT NULL,
+  topic      TEXT NOT NULL DEFAULT '',
+  purpose    TEXT NOT NULL DEFAULT '',
+  is_private BOOLEAN NOT NULL DEFAULT false,
+  is_dm      BOOLEAN NOT NULL DEFAULT false,
+  created_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE chat_members (
+  channel_id INT NOT NULL REFERENCES chat_channels(id) ON DELETE CASCADE,
+  email      TEXT NOT NULL,
+  PRIMARY KEY (channel_id, email)
+);
+
+CREATE TABLE chat_messages (
+  id          SERIAL PRIMARY KEY,
+  channel_id  INT NOT NULL REFERENCES chat_channels(id) ON DELETE CASCADE,
+  author_email TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  parent_id   INT REFERENCES chat_messages(id) ON DELETE CASCADE,
+  reactions   JSONB NOT NULL DEFAULT '{}',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX chat_messages_channel_idx ON chat_messages (channel_id, created_at);
+
+-- ───────────────────────────── Confluence-style docs ─────────────────────────────
+CREATE TABLE doc_spaces (
+  id          SERIAL PRIMARY KEY,
+  key         TEXT UNIQUE NOT NULL,
+  name        TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  color       TEXT NOT NULL DEFAULT '#0052cc',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE doc_pages (
+  id                SERIAL PRIMARY KEY,
+  space_id          INT NOT NULL REFERENCES doc_spaces(id) ON DELETE CASCADE,
+  parent_id         INT REFERENCES doc_pages(id) ON DELETE SET NULL,
+  title             TEXT NOT NULL,
+  body              TEXT NOT NULL DEFAULT '',
+  status            TEXT NOT NULL DEFAULT 'current', -- current | draft | archived
+  version           INT NOT NULL DEFAULT 1,
+  author_email      TEXT,
+  last_editor_email TEXT,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE doc_page_versions (
+  id          SERIAL PRIMARY KEY,
+  page_id     INT NOT NULL REFERENCES doc_pages(id) ON DELETE CASCADE,
+  version     INT NOT NULL,
+  title       TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  author_email TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE doc_comments (
+  id          SERIAL PRIMARY KEY,
+  page_id     INT NOT NULL REFERENCES doc_pages(id) ON DELETE CASCADE,
+  author_email TEXT,
+  body        TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ───────────────────────────── ServiceNow-style ITSM ─────────────────────────────
+CREATE TABLE itsm_groups (
+  id            SERIAL PRIMARY KEY,
+  name          TEXT UNIQUE NOT NULL,
+  description   TEXT NOT NULL DEFAULT '',
+  email         TEXT,
+  manager_email TEXT
+);
+
+CREATE TABLE itsm_tickets (
+  id                SERIAL PRIMARY KEY,
+  number            TEXT UNIQUE NOT NULL,
+  type              TEXT NOT NULL DEFAULT 'incident', -- incident | request | change
+  short_description TEXT NOT NULL,
+  description       TEXT NOT NULL DEFAULT '',
+  category          TEXT NOT NULL DEFAULT 'General',
+  priority          TEXT NOT NULL DEFAULT 'P3', -- P1 | P2 | P3 | P4
+  impact            TEXT NOT NULL DEFAULT 'Moderate',
+  urgency           TEXT NOT NULL DEFAULT 'Moderate',
+  state             TEXT NOT NULL DEFAULT 'New', -- New | In Progress | On Hold | Resolved | Closed | Canceled
+  requester_email   TEXT,
+  assignee_email    TEXT,
+  assignment_group  TEXT,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  resolved_at       TIMESTAMPTZ,
+  sla_due_at        TIMESTAMPTZ,
+  resolution_notes  TEXT
+);
+
+CREATE TABLE itsm_comments (
+  id              SERIAL PRIMARY KEY,
+  ticket_number   TEXT NOT NULL REFERENCES itsm_tickets(number) ON DELETE CASCADE ON UPDATE CASCADE,
+  author_email    TEXT,
+  body            TEXT NOT NULL,
+  is_work_note    BOOLEAN NOT NULL DEFAULT false,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ───────────────────────────── Workday-style HR ─────────────────────────────
+CREATE TABLE hr_time_off (
+  id              SERIAL PRIMARY KEY,
+  employee_email  TEXT NOT NULL,
+  type            TEXT NOT NULL DEFAULT 'PTO', -- PTO | Sick | Parental | Unpaid | Training
+  start_date      DATE NOT NULL,
+  end_date        DATE NOT NULL,
+  days            NUMERIC(5,1) NOT NULL,
+  status          TEXT NOT NULL DEFAULT 'pending', -- pending | approved | rejected | cancelled
+  approver_email  TEXT,
+  reason          TEXT NOT NULL DEFAULT '',
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  decided_at      TIMESTAMPTZ,
+  decision_note   TEXT
+);
+
+-- ───────────────────────────── Salesforce-style CRM ─────────────────────────────
+CREATE TABLE crm_accounts (
+  id             SERIAL PRIMARY KEY,
+  name           TEXT NOT NULL,
+  industry       TEXT,
+  website        TEXT,
+  employees      INT,
+  annual_revenue NUMERIC,
+  owner_email    TEXT,
+  type           TEXT NOT NULL DEFAULT 'Customer',
+  billing_country TEXT,
+  phone          TEXT,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE crm_contacts (
+  id         SERIAL PRIMARY KEY,
+  account_id INT REFERENCES crm_accounts(id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  title      TEXT,
+  email      TEXT,
+  phone      TEXT,
+  owner_email TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE crm_leads (
+  id          SERIAL PRIMARY KEY,
+  name        TEXT NOT NULL,
+  company     TEXT,
+  title       TEXT,
+  email       TEXT,
+  phone       TEXT,
+  source      TEXT,
+  status      TEXT NOT NULL DEFAULT 'New', -- New | Contacted | Qualified | Unqualified | Converted
+  rating      TEXT,
+  owner_email TEXT,
+  notes       TEXT NOT NULL DEFAULT '',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE crm_opportunities (
+  id           SERIAL PRIMARY KEY,
+  name         TEXT NOT NULL,
+  account_id   INT REFERENCES crm_accounts(id) ON DELETE CASCADE,
+  stage        TEXT NOT NULL DEFAULT 'Prospecting',
+  amount       NUMERIC NOT NULL DEFAULT 0,
+  close_date   DATE,
+  probability  INT NOT NULL DEFAULT 10,
+  owner_email  TEXT,
+  lead_source  TEXT,
+  next_step    TEXT,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE crm_activities (
+  id              SERIAL PRIMARY KEY,
+  subject         TEXT NOT NULL,
+  type            TEXT NOT NULL DEFAULT 'Task', -- Task | Call | Meeting | Email
+  due_date        DATE,
+  status          TEXT NOT NULL DEFAULT 'Open', -- Open | Completed
+  related_to_type TEXT, -- Account | Opportunity | Lead
+  related_to_id   INT,
+  owner_email     TEXT,
+  notes           TEXT NOT NULL DEFAULT '',
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ───────────────────────────── Okta-style Identity ─────────────────────────────
+CREATE TABLE idn_groups (
+  id          SERIAL PRIMARY KEY,
+  name        TEXT UNIQUE NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE idn_group_members (
+  group_id INT NOT NULL REFERENCES idn_groups(id) ON DELETE CASCADE,
+  email    TEXT NOT NULL,
+  PRIMARY KEY (group_id, email)
+);
+
+CREATE TABLE idn_apps (
+  id           SERIAL PRIMARY KEY,
+  name         TEXT NOT NULL,
+  label        TEXT,
+  category     TEXT,
+  sso_type     TEXT NOT NULL DEFAULT 'SAML 2.0',
+  status       TEXT NOT NULL DEFAULT 'ACTIVE',
+  sign_on_url  TEXT,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE idn_app_assignments (
+  app_id      INT NOT NULL REFERENCES idn_apps(id) ON DELETE CASCADE,
+  target_type TEXT NOT NULL, -- user | group
+  target_id   TEXT NOT NULL, -- email for user, group name for group
+  PRIMARY KEY (app_id, target_type, target_id)
+);
+
+CREATE TABLE idn_events (
+  id          SERIAL PRIMARY KEY,
+  event_type  TEXT NOT NULL,
+  actor_email TEXT,
+  target      TEXT,
+  outcome     TEXT NOT NULL DEFAULT 'SUCCESS',
+  ip          TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
