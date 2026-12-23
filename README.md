@@ -23,7 +23,7 @@ Toàn bộ REST API và MCP endpoint được bảo vệ bằng **Bearer API key
 | Xác thực | Bearer API key bắt buộc cho REST + MCP · 5 key mẫu trong seed · quản lý tại `/api-keys` |
 | Cơ sở dữ liệu | PostgreSQL `enterprise_mock` — 36 bảng · seed sạch bằng `npm run db:reset` |
 | UI đang chạy | http://localhost:3050 (bản production build) |
-| Phân phối | **PyPI `mock-mcp`** (wheel ~4 MB, đóng gói sẵn Next.js standalone + CLI Python) — `pip install mock-mcp && mock-mcp serve`; workflow `.github/workflows/publish-pypi.yml` |
+| Phân phối | **Đã publish lên PyPI: [`mock-mcp` 1.1.0](https://pypi.org/project/mock-mcp/)** (wheel ~4 MB, đóng gói sẵn Next.js standalone + CLI Python) — `pip install mock-mcp && mock-mcp serve`; tự động hoá bởi `.github/workflows/publish-pypi.yml` |
 
 **Thay đổi gần nhất**
 
@@ -264,7 +264,7 @@ Quy trình build gồm 5 bước trong `packaging/build-python.sh`: (1) `NEXT_OU
 
 **Tự động hoá:** workflow [`.github/workflows/publish-pypi.yml`](.github/workflows/publish-pypi.yml) — khi push tag `v*` (ví dụ `v1.1.0`), CI build wheel, cài thử vào venv sạch, chạy `mock-mcp serve` với PostgreSQL service để kiểm tra auto-seed + auth + MCP (119 tool) + stdio bridge, rồi publish lên PyPI qua **Trusted Publishing (OIDC)**. Cần cấu hình một lần trên PyPI: thêm trusted publisher `harrytech88 / mock-mcp / publish-pypi.yml / environment pypi` (hoặc thay bằng secret `PYPI_API_TOKEN`).
 
-> Trạng thái: package đã build và kiểm thử thành công cục bộ (`mock-mcp-1.1.0-py3-none-any.whl` ~4.0 MB, `twine check` PASSED, cài trong venv sạch chạy end-to-end). Tên `mock-mcp` còn trống trên PyPI tại thời điểm kiểm tra; việc upload cần thông tin xác thực PyPI của chủ dự án (chưa được cấu hình trong môi trường này).
+> Trạng thái: **đã phát hành** `mock-mcp 1.1.0` lên PyPI qua GitHub Actions + Trusted Publishing (tag `v1.1.0`, workflow run `success`, wheel 4.0 MB + sdist 3.08 MB). Đã cài thử từ PyPI trong venv sạch: `mock-mcp serve` tự tạo DB + seed, UI 200, MCP 401 khi thiếu key, 119 tool với key Full access, `stdio-bridge` hoạt động.
 
 ## 7. Cấu trúc thư mục
 
