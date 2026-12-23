@@ -2,13 +2,62 @@
 
 | | |
 |---|---|
-| **Phiên bản mới nhất** | **1.1.0** — bổ sung xác thực Bearer API key (phát hành 2026-12-23) |
-| **Phiên bản trước** | 1.0.0 — bản phát hành đầu tiên (2026-12-23) |
-| **Nền tảng** | Next.js 16.5 (App Router) · React 19 · TypeScript · PostgreSQL 16 · Node.js ≥ 20 |
+| **Phiên bản mới nhất** | **1.1.1** — SQLite trở thành database mặc định (vẫn hỗ trợ PostgreSQL) (phát hành 2026-12-23) |
+| **Phiên bản trước** | 1.1.0 — xác thực Bearer API key · 1.0.0 — bản phát hành đầu tiên |
+| **Nền tảng** | Next.js 16.5 (App Router) · React 19 · TypeScript · Node.js ≥ 22.13 (SQLite mặc định) / ≥ 20 (PostgreSQL) |
+| **Lưu trữ** | **SQLite mặc định** (`~/.mock-mcp/mock-mcp.db`, `node:sqlite`) · **PostgreSQL tùy chọn** (`DATABASE_URL=postgresql://…`) |
 | **Cổng mặc định** | `3050` (UI + REST API + MCP endpoint) |
-| **Phân phối** | Mã nguồn (git) + package PyPI **`mock-mcp`** (`pip install mock-mcp && mock-mcp serve`) — xem mục 7 bên dưới |
+| **Phân phối** | Mã nguồn (git) + package PyPI **`mock-mcp`** (`pip install mock-mcp && mock-mcp serve`) — xem mục 8 bên dưới |
 | **Tài liệu MCP** | [`docs/MCP_USAGE.md`](MCP_USAGE.md) |
 | **Tổng quan dự án** | [`README.md`](../README.md) |
+
+---
+
+# v1.1.1 — SQLite mặc định (PostgreSQL vẫn hỗ trợ)
+
+## 1. Tính năng mới
+
+- **SQLite trở thành database mặc định, zero-config:** không cần cài PostgreSQL/Docker — dữ liệu lưu trong một file duy nhất tại `~/.mock-mcp/mock-mcp.db` (đổi bằng `MOCK_MCP_DB_PATH` hoặc `DATABASE_URL=sqlite:///path/to/file.db`). Lần chạy đầu tự tạo thư mục, file, schema và seed dữ liệu mẫu; `mock-mcp serve` chạy được ngay sau `pip install mock-mcp`.
+- **PostgreSQL vẫn được hỗ trợ đầy đủ:** đặt `DATABASE_URL=postgresql://user:pass@host:5432/enterprise_mock` (hoặc `--database-url postgresql://…` / `--database-url` trong CLI). Database được tạo tự động nếu chưa có (khi user có quyền `CREATEDB`). API, MCP tools, dữ liệu seed và hành vi giống hệt SQLite.
+- **Lớp adapter đa dialect trong `src/lib/db.ts`:**
+  - `resolveDbConfig()`: không có `DATABASE_URL` → SQLite mặc định; `postgres(ql)://…` → PostgreSQL; `sqlite:///…` / `sqlite:…` / đường dẫn `.db` → SQLite.
+  - `node:sqlite` (`DatabaseSync`, SQLite 3.49) được **nạp lazy** — chế độ PostgreSQL vẫn chạy được trên Node.js 20 (không cần `node:sqlite`); chế độ SQLite cần Node.js ≥ 22.13 (hoặc ≥ 23.4).
+  - Bộ dịch SQL PostgreSQL → SQLite: `$n` → `?` (bỏ qua chuỗi literal), bỏ cast `::jsonb/::int/::text/::bigint/::float8/::numeric/::boolean`, `ILIKE` → `LIKE`, `x = ANY($n)` → `x IN (SELECT value FROM json_each(?))`, `now() ± interval 'N days/hours'` → `strftime('%Y-%m-%dT%H:%M:%fZ', …)`, `GREATEST` → `MAX`, `now()` → ISO-8601 UTC; tận dụng `RETURNING`, `FILTER (WHERE …)`, `ON CONFLICT`, `WITH RECURSIVE`, `IS NOT DISTINCT FROM`, `json_each` có sẵn của SQLite.
+  - Chuyển đổi kiểu: tham số `Date` → ISO string, boolean → 0/1, mảng → JSON; khi đọc tự parse lại các cột JSON (`toEmails`, `attachments`, `labels`, `tags`, `reactions`, `scopes`…) và boolean (`isRead`, `isStarred`, `isOnline`, `isMember`, `slaBreached`, `isWorkNote`…). Transaction (`tx`) và `exec` (DDL nhiều câu lệnh) hoạt động trên cả hai backend.
+  - Các truy vấn đặc thù có nhánh riêng theo dialect: `tenureYears` (people), `avgResolutionHours` (itsm summary), excerpt/snippet (docs, sharepoint search), lọc `labels` bằng `json_each` (jira).
+- **Schema SQLite tự sinh:** `src/lib/schema.sqlite.sql` (36 bảng, `INTEGER PRIMARY KEY AUTOINCREMENT`, timestamp TEXT, JSON TEXT, boolean INTEGER, `PRAGMA foreign_keys OFF/ON` khi drop/recreate) được sinh từ `src/lib/schema.sql` bằng `scripts/gen-sqlite-schema.mjs` (`npm run db:sqlite-schema`; packaging script tự chạy).
+- **Seed & CLI đa dialect:** `scripts/seed.ts` dùng chung adapter (`--check` phát hiện SQLite chưa có file/bảng hoặc PostgreSQL chưa có DB/schema; tự tạo DB PostgreSQL hoặc thư mục/file SQLite; tự chọn `schema.sqlite.sql` hay `schema.sql`). CLI `mock-mcp`:
+  - Mặc định `sqlite://~/.mock-mcp/mock-mcp.db`; `--database-url` nhận cả SQLite lẫn PostgreSQL; `MOCK_MCP_DB_PATH` hỗ trợ.
+  - `mock-mcp doctor` kiểm tra Node.js theo dialect (SQLite cần ≥ 22.13; PostgreSQL cần ≥ 20), file/bảng SQLite hoặc kết nối PostgreSQL, cổng.
+  - Kiểm tra phiên bản Node trước khi chạy: Node < 22.13 ở chế độ SQLite → thông báo rõ kèm gợi ý nâng cấp hoặc chuyển sang PostgreSQL.
+  - Ẩn cảnh báo `ExperimentalWarning` của `node:sqlite` (`--disable-warning=ExperimentalWarning`) khi chạy server/seed.
+- **PyPI package 1.1.1** đóng gói thêm `schema.sqlite.sql`; workflow CI test **matrix 2 database** (SQLite mặc định không đặt `DATABASE_URL` + PostgreSQL service container), kiểm tra file `~/.mock-mcp/mock-mcp.db` được tạo, `jira_create_issue`, `itsm_summary`, `seed --yes`… trước khi publish.
+
+## 2. Thay đổi hành vi (breaking nhẹ)
+
+- **Database mặc định đổi từ PostgreSQL sang SQLite.** Ai muốn tiếp tục dùng PostgreSQL chỉ cần đặt `DATABASE_URL=postgresql://…` (hoặc `--database-url`). Dữ liệu SQLite cũ: chạy `npm run db:reset` / `mock-mcp seed --yes` để tạo schema mới.
+- **Yêu cầu Node.js:** SQLite mặc định cần **Node.js ≥ 22.13**; PostgreSQL vẫn chạy với Node.js ≥ 20.
+- **`itsm_summary`:** trường đếm số ticket vi phạm SLA đổi tên `slaBreached` → **`slaBreachedCount`** (tránh nhầm với cờ boolean `slaBreached` trên từng ticket, vốn bị adapter chuyển thành boolean trên SQLite).
+- Phiên bản package/app/server (`package.json`, `pyproject.toml`, `__init__.py`, `SERVER_VERSION`) nâng lên **1.1.1**.
+
+## 3. Nâng cấp & kiểm thử
+
+```bash
+pip install --upgrade mock-mcp==1.1.1
+mock-mcp serve                 # dùng SQLite mặc định ~/.mock-mcp/mock-mcp.db (Node.js >= 22.13)
+# hoặc vẫn dùng PostgreSQL như trước:
+DATABASE_URL=postgresql://user:pass@host:5432/enterprise_mock mock-mcp serve
+```
+
+| Hạng mục | Kết quả |
+|---|---|
+| `npm run typecheck` / `npm run build` | Pass (14 trang + 15 route API) |
+| `npm run smoke` trên **SQLite mặc định** (`~/.mock-mcp/mock-mcp.db`) | **215/215 checks pass** |
+| `npm run smoke` trên **PostgreSQL** (`DATABASE_URL=postgresql://…`) | **215/215 checks pass** (không hồi quy) |
+| Kiểm thử tương tác UI (Chrome headless) trên SQLite | **51/51 thao tác pass**, 0 lỗi console (đăng nhập, mail, Jira, SharePoint, Calendar, Slack, Confluence, ServiceNow, Workday, Salesforce, Okta, API Keys, MCP playground) |
+| `itsm_summary` / `tenureYears` / excerpt / snippet / lọc label (`json_each`) | Kiểm tra thủ công trên SQLite: kết quả khớp PostgreSQL |
+| Đóng gói PyPI | `mock_mcp-1.1.1-py3-none-any.whl` (~4.1 MB) + sdist, `twine check` PASSED; cài venv Python 3.10 sạch: `mock-mcp serve` (không `DATABASE_URL`) tự tạo SQLite + seed + UI 200 + MCP 401/119 tool/60 tool + `jira_create_issue` (OPS-152) + lọc label + `stdio-bridge` + `seed --yes`; `mock-mcp serve --database-url postgresql://…` tự tạo DB + seed + UI 200 + `itsm_summary`; `mock-mcp doctor` báo đúng trạng thái; Node giả lập v20.11 bị chặn ở chế độ SQLite với gợi ý dùng PostgreSQL |
+| Phát hành PyPI | Tag `v1.1.1` → GitHub Actions + Trusted Publishing (xem trạng thái cập nhật bên dưới) |
 
 ---
 

@@ -223,7 +223,7 @@ export async function updateLead(id: number, patch: { name?: string; company?: s
   if (!sets.length) return (await shapeLeads([existing]))[0];
   sets.push('updated_at = now()');
   params.push(id);
-  const row = await one<any>(`UPDATE crm_leads l SET ${sets.join(', ')} WHERE l.id = $${params.length} RETURNING ${LEAD_COLS.replace(/l\./g, '')}`, params);
+  const row = await one<any>(`UPDATE crm_leads SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING ${LEAD_COLS.replace(/l\./g, '')}`, params);
   return (await shapeLeads([row]))[0];
 }
 

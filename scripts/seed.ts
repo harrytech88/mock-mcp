@@ -3,12 +3,10 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import pg from 'pg';
+import { resolveDbConfig, query, exec, closeDb, type ResolvedDb } from '../src/lib/db';
 
 pg.types.setTypeParser(1082, (v: string) => v);
 pg.types.setTypeParser(1700, (v: string) => parseFloat(v));
-
-const DEFAULT_URL = 'postgresql://chamhoc:chamhoc@127.0.0.1:55432/enterprise_mock';
-const connectionString = process.env.DATABASE_URL || DEFAULT_URL;
 
 const now = new Date();
 const ago = (o: { d?: number; h?: number; m?: number }) => new Date(now.getTime() - ((o.d ?? 0) * 86400 + (o.h ?? 0) * 3600 + (o.m ?? 0) * 60) * 1000);
@@ -26,56 +24,78 @@ const dayAt = (offset: number, hour: number, minute = 0) => {
   return d;
 };
 
-type Q = { query: (text: string, params?: unknown[]) => Promise<pg.QueryResult<any>> };
+type Q = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
 /** Quote a PostgreSQL identifier (database name) safely. */
 function quoteIdent(name: string): string {
   return '"' + name.replace(/"/g, '""') + '"';
 }
 
-/**
- * Connect to PostgreSQL. If the target database does not exist yet (SQLSTATE 3D000), try to create it
- * by connecting to the "postgres" maintenance database with the same credentials.
- */
-async function connectClient(url: string): Promise<pg.Client> {
+/** PostgreSQL only: create the target database if it does not exist yet (SQLSTATE 3D000). */
+async function ensurePostgresDatabase(url: string): Promise<void> {
   const client = new pg.Client({ connectionString: url });
   try {
     await client.connect();
-    return client;
+    await client.end();
+    return;
   } catch (err: any) {
-    const code = err?.code;
-    if (code !== '3D000') throw err;
-    let dbName = '';
-    let adminUrl = '';
-    try {
-      const u = new URL(url);
-      dbName = decodeURIComponent(u.pathname.replace(/^\//, ''));
-      u.pathname = '/postgres';
-      adminUrl = u.toString();
-    } catch {
-      throw err;
-    }
-    if (!dbName) throw err;
-    console.log(`→ Database "${dbName}" does not exist — creating it…`);
-    const admin = new pg.Client({ connectionString: adminUrl });
-    await admin.connect();
-    try {
-      await admin.query(`CREATE DATABASE ${quoteIdent(dbName)}`);
-    } catch (createErr: any) {
-      // 42P04 = duplicate_database (race with another process) — safe to ignore
-      if (createErr?.code !== '42P04') throw createErr;
-    } finally {
-      await admin.end();
-    }
-    const retry = new pg.Client({ connectionString: url });
-    await retry.connect();
-    return retry;
+    if (err?.code !== '3D000') throw err;
+  }
+  let dbName = '';
+  let adminUrl = '';
+  try {
+    const u = new URL(url);
+    dbName = decodeURIComponent(u.pathname.replace(/^\//, ''));
+    u.pathname = '/postgres';
+    adminUrl = u.toString();
+  } catch {
+    throw new Error('The database in DATABASE_URL does not exist and the URL could not be parsed to create it');
+  }
+  if (!dbName) throw new Error('DATABASE_URL does not contain a database name');
+  console.log(`→ Database "${dbName}" does not exist — creating it…`);
+  const admin = new pg.Client({ connectionString: adminUrl });
+  await admin.connect();
+  try {
+    await admin.query(`CREATE DATABASE ${quoteIdent(dbName)}`);
+  } catch (createErr: any) {
+    // 42P04 = duplicate_database (race with another process) — safe to ignore
+    if (createErr?.code !== '42P04') throw createErr;
+  } finally {
+    await admin.end();
   }
 }
 
-/** --check: exit 0 when the schema is ready, exit 2 when tables are missing, exit 1 on connection errors. */
-async function checkSchema(url: string): Promise<number> {
-  const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 8000 });
+const READY_TABLES = ['users', 'api_keys', 'emails', 'jira_issues'];
+
+/** --check: exit 0 when the schema is ready, exit 2 when the database/tables are missing, exit 1 on connection errors. */
+async function checkSchema(cfg: ResolvedDb): Promise<number> {
+  if (cfg.dialect === 'sqlite') {
+    const file = cfg.sqlitePath!;
+    if (file !== ':memory:' && !fs.existsSync(file)) {
+      console.log('empty');
+      return 2;
+    }
+    try {
+      const rows = await query<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('users', 'api_keys', 'emails', 'jira_issues')`);
+      if (rows.length < READY_TABLES.length) {
+        console.log('empty');
+        return 2;
+      }
+      // Older SQLite files from before a schema change may lack newer columns — make sure api_keys is usable.
+      try {
+        await query(`SELECT scopes FROM api_keys LIMIT 1`);
+      } catch {
+        console.log('empty');
+        return 2;
+      }
+      console.log('ready');
+      return 0;
+    } catch (err: any) {
+      console.error(`Cannot open SQLite database at ${file}: ${err?.message || err}`);
+      return 1;
+    }
+  }
+  const client = new pg.Client({ connectionString: cfg.postgresUrl, connectionTimeoutMillis: 8000 });
   try {
     await client.connect();
   } catch (err: any) {
@@ -100,17 +120,43 @@ async function checkSchema(url: string): Promise<number> {
   }
 }
 
+/** Locate the schema file for the active dialect (env MOCK_SCHEMA_PATH points at the PostgreSQL schema). */
+function resolveSchemaPath(dialect: ResolvedDb['dialect']): string {
+  const envPath = process.env.MOCK_SCHEMA_PATH;
+  if (dialect === 'postgres') return envPath || path.join(process.cwd(), 'src/lib/schema.sql');
+  if (envPath) {
+    const sibling = path.join(path.dirname(envPath), 'schema.sqlite.sql');
+    return fs.existsSync(sibling) ? sibling : envPath;
+  }
+  return path.join(process.cwd(), 'src/lib/schema.sqlite.sql');
+}
+
 async function main() {
+  const cfg = resolveDbConfig();
   const checkOnly = process.argv.includes('--check');
   if (checkOnly) {
-    process.exit(await checkSchema(connectionString));
+    let code = 1;
+    try {
+      code = await checkSchema(cfg);
+    } catch (err: any) {
+      console.error(err?.message || err);
+      code = 1;
+    }
+    await closeDb();
+    process.exit(code);
   }
-  const client = await connectClient(connectionString);
-  const db: Q = client;
-  const schemaPath = process.env.MOCK_SCHEMA_PATH || path.join(process.cwd(), 'src/lib/schema.sql');
+
+  if (cfg.dialect === 'postgres') {
+    await ensurePostgresDatabase(cfg.postgresUrl!);
+  } else if (cfg.sqlitePath !== ':memory:') {
+    fs.mkdirSync(path.dirname(cfg.sqlitePath!), { recursive: true });
+  }
+
+  const schemaPath = resolveSchemaPath(cfg.dialect);
   const schema = fs.readFileSync(schemaPath, 'utf8');
-  console.log('→ Applying schema…');
-  await db.query(schema);
+  console.log(`→ Applying schema (${cfg.dialect})…`);
+  await exec(schema);
+  const db: Q = { query: async (text, params) => ({ rows: await query(text, params) }) };
 
   // ───────────────────────────── Users ─────────────────────────────
   console.log('→ Seeding directory…');
@@ -827,7 +873,7 @@ async function main() {
     (SELECT count(*) FROM doc_pages) AS pages, (SELECT count(*) FROM itsm_tickets) AS itsm_tickets, (SELECT count(*) FROM hr_time_off) AS time_off,
     (SELECT count(*) FROM crm_opportunities) AS opportunities, (SELECT count(*) FROM idn_apps) AS apps, (SELECT count(*) FROM api_keys) AS api_keys`);
   console.log('✓ Seed complete:', counts.rows[0]);
-  await client.end();
+  await closeDb();
 }
 
 main().catch((err) => {
@@ -836,5 +882,6 @@ main().catch((err) => {
     console.error('Hint: PostgreSQL is not reachable. Check DATABASE_URL, or start one with:');
     console.error('  docker run -d --name mock-mcp-pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=enterprise_mock -p 5432:5432 postgres:16-alpine');
   }
+  console.error('Hint: unset DATABASE_URL to use the default SQLite database (~/.mock-mcp/mock-mcp.db), or set DATABASE_URL=sqlite:///path/to/file.db');
   process.exit(1);
 });

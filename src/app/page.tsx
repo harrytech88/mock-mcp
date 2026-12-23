@@ -79,7 +79,7 @@ export default function OverviewPage() {
     calendar: { value: `${data.calendar.todayCount} today`, label: `${data.calendar.pendingInvitations} pending invitation${data.calendar.pendingInvitations === 1 ? '' : 's'}` },
     slack: { value: `${data.chat.channels} channels`, label: `${data.chat.messagesLast24h} messages in 24h` },
     docs: { value: `${data.docs.pageCount} pages`, label: 'across 4 spaces' },
-    itsm: { value: `${data.itsm.summary.open} open`, label: `${data.itsm.summary.slaBreached} SLA breach${data.itsm.summary.slaBreached === 1 ? '' : 'es'} · ${data.itsm.myOpenTickets.length} assigned to you`, tone: data.itsm.summary.slaBreached ? 'red' : undefined },
+    itsm: { value: `${data.itsm.summary.open} open`, label: `${data.itsm.summary.slaBreachedCount} SLA breach${data.itsm.summary.slaBreachedCount === 1 ? '' : 'es'} · ${data.itsm.myOpenTickets.length} assigned to you`, tone: data.itsm.summary.slaBreached ? 'red' : undefined },
     people: { value: `${data.people.pendingApprovals.length} approvals`, label: `${data.people.outToday.length} out of office today`, tone: data.people.pendingApprovals.length ? 'amber' : undefined },
     crm: { value: fmtMoney(data.crm.openPipeline.totalAmount), label: `open pipeline · ${data.crm.openPipeline.count} deals` },
     identity: { value: `${data.identity.activeUsers} active`, label: `${data.identity.groups} groups · ${data.identity.apps} apps` },

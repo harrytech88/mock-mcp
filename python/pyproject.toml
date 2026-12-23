@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mock-mcp"
-version = "1.1.0"
+version = "1.1.1"
 description = "Run the Acme Enterprise Mock Suite as a local service: mock Mail, Jira, SharePoint, Calendar + Teams, Slack, Confluence, ServiceNow, Workday, Salesforce and Okta with a web UI, REST API and MCP server for AI agents."
 readme = "README.md"
 requires-python = ">=3.9"

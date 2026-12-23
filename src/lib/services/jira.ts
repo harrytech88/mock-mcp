@@ -1,4 +1,4 @@
-import { query, one, tx } from '../db';
+import { query, one, tx, isSqlite } from '../db';
 import { AppError, badRequest, notFound } from '../errors';
 import { requireUser, userMap } from './directory';
 import { defaultActor } from '../auth/context';
@@ -154,8 +154,13 @@ export async function searchIssues(opts: {
     where.push(`lower(i.reporter_email) = lower($${params.length})`);
   }
   if (opts.label) {
-    params.push(JSON.stringify([opts.label]));
-    where.push(`i.labels @> $${params.length}::jsonb`);
+    if (isSqlite()) {
+      params.push(opts.label);
+      where.push(`EXISTS (SELECT 1 FROM json_each(i.labels) WHERE json_each.value = $${params.length})`);
+    } else {
+      params.push(JSON.stringify([opts.label]));
+      where.push(`i.labels @> $${params.length}::jsonb`);
+    }
   }
   if (opts.sprintId !== undefined) {
     params.push(opts.sprintId);

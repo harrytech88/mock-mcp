@@ -1,9 +1,16 @@
-import { query, one, tx } from '../db';
+import { query, one, tx, isSqlite } from '../db';
 import { AppError, badRequest, notFound } from '../errors';
 import { requireUser, userMap } from './directory';
 
 const PAGE_COLS = `p.id, p.space_id AS "spaceId", p.parent_id AS "parentId", p.title, p.body, p.status, p.version,
   p.author_email AS "authorEmail", p.last_editor_email AS "lastEditorEmail", p.created_at AS "createdAt", p.updated_at AS "updatedAt"`;
+
+const EXCERPT_200 = isSqlite()
+  ? `substr(replace(replace(replace(p.body, char(10), ' '), char(13), ' '), char(9), ' '), 1, 200) AS excerpt`
+  : `left(regexp_replace(regexp_replace(p.body, '[#*>' || chr(96) || ']', '', 'g'), E'\\s+', ' ', 'g'), 200) AS excerpt`;
+const EXCERPT_240 = isSqlite()
+  ? `substr(replace(replace(replace(p.body, char(10), ' '), char(13), ' '), char(9), ' '), 1, 240) AS excerpt`
+  : `left(regexp_replace(regexp_replace(p.body, '[#*>' || chr(96) || ']', '', 'g'), E'\\s+', ' ', 'g'), 240) AS excerpt`;
 
 function cleanStatus(status?: string): string {
   const s = (status || 'current').toLowerCase();
@@ -77,7 +84,7 @@ export async function listPages(opts: { space?: string; parentId?: number; q?: s
     `SELECT p.id, p.space_id AS "spaceId", p.parent_id AS "parentId", p.title, p.status, p.version,
        p.author_email AS "authorEmail", p.last_editor_email AS "lastEditorEmail", p.created_at AS "createdAt", p.updated_at AS "updatedAt",
        s.key AS "spaceKey", s.name AS "spaceName", s.color AS "spaceColor",
-       left(regexp_replace(regexp_replace(p.body, '[#*>' || chr(96) || ']', '', 'g'), E'\\s+', ' ', 'g'), 200) AS excerpt,
+       ${EXCERPT_200},
        (SELECT count(*)::int FROM doc_pages c WHERE c.parent_id = p.id) AS "childCount",
        (SELECT count(*)::int FROM doc_comments c WHERE c.page_id = p.id) AS "commentCount"
      FROM doc_pages p JOIN doc_spaces s ON s.id = p.space_id
@@ -195,7 +202,7 @@ export async function searchPages(opts: { q: string; limit?: number }) {
   if (!opts.q || !opts.q.trim()) badRequest('q is required');
   const rows = await query<any>(
     `SELECT p.id, p.title, p.status, p.version, p.updated_at AS "updatedAt", s.key AS "spaceKey", s.name AS "spaceName",
-       left(regexp_replace(regexp_replace(p.body, '[#*>' || chr(96) || ']', '', 'g'), E'\\s+', ' ', 'g'), 240) AS excerpt
+       ${EXCERPT_240}
      FROM doc_pages p JOIN doc_spaces s ON s.id = p.space_id
      WHERE p.title ILIKE $1 OR p.body ILIKE $1
      ORDER BY (p.title ILIKE $1) DESC, p.updated_at DESC LIMIT $2`,

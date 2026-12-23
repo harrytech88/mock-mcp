@@ -99,7 +99,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#2ea043', display: 'inline-block' }} />
               <span className="tiny strong" style={{ color: 'var(--ink-700)' }}>Mock environment · PostgreSQL</span>
             </div>
-            <div className="tiny muted" style={{ marginTop: 4, lineHeight: 1.4 }}>10 simulated systems · REST API + MCP server · v1.1.0</div>
+            <div className="tiny muted" style={{ marginTop: 4, lineHeight: 1.4 }}>10 simulated systems · REST API + MCP server · v1.1.1</div>
           </div>
         </aside>
 

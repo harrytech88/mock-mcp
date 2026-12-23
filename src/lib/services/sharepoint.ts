@@ -1,8 +1,12 @@
-import { query, one, tx } from '../db';
+import { query, one, tx, isSqlite } from '../db';
 import { AppError, badRequest, notFound } from '../errors';
 import { requireUser, userMap } from './directory';
 
 const MAX_BYTES = 2 * 1024 * 1024; // 2 MB mock limit
+
+const SEARCH_SNIPPET = isSqlite()
+  ? `substr(replace(replace(replace(coalesce(i.content, ''), char(10), ' '), char(13), ' '), char(9), ' '), 1, 220) AS snippet`
+  : `left(regexp_replace(coalesce(i.content, ''), E'\\s+', ' ', 'g'), 220) AS snippet`;
 
 const MIME_BY_EXT: Record<string, string> = {
   txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json', xml: 'application/xml',
@@ -227,7 +231,7 @@ export async function searchFiles(opts: { q: string; siteId?: number; site?: str
   params.push(Math.min(opts.limit ?? 20, 100));
   const rows = await query<any>(
     `SELECT ${ITEM_COLS}, s.name AS "siteName", s.slug AS "siteSlug",
-       left(regexp_replace(coalesce(i.content, ''), E'\\s+', ' ', 'g'), 220) AS snippet
+       ${SEARCH_SNIPPET}
      FROM sp_items i JOIN sp_sites s ON s.id = i.site_id
      WHERE ${where.join(' AND ')} ORDER BY i.updated_at DESC LIMIT $${params.length}`,
     params,

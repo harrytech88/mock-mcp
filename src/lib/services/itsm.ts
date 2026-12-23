@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { query, one, tx } from '../db';
+import { query, one, tx, isSqlite } from '../db';
 import { AppError, badRequest, notFound } from '../errors';
 import { requireUser, userMap } from './directory';
 
@@ -262,10 +262,12 @@ export async function summary() {
   const byType = await query<{ type: string; count: number }>(`SELECT type, count(*)::int AS count FROM itsm_tickets WHERE state NOT IN ('Resolved','Closed','Canceled') GROUP BY type ORDER BY type`);
   const stats = await one<any>(
     `SELECT count(*) FILTER (WHERE state NOT IN ('Resolved','Closed','Canceled'))::int AS "open",
-       count(*) FILTER (WHERE state NOT IN ('Resolved','Closed','Canceled') AND sla_due_at < now())::int AS "slaBreached",
+       count(*) FILTER (WHERE state NOT IN ('Resolved','Closed','Canceled') AND sla_due_at < now())::int AS "slaBreachedCount",
        count(*) FILTER (WHERE state = 'Resolved')::int AS "resolved",
        count(*) FILTER (WHERE resolved_at IS NOT NULL AND resolved_at >= now() - interval '7 days')::int AS "resolvedLast7Days",
-       round(avg(extract(epoch FROM (resolved_at - created_at)) / 3600.0) FILTER (WHERE resolved_at IS NOT NULL)::numeric, 1)::float8 AS "avgResolutionHours"
+       ${isSqlite()
+         ? `round(avg((julianday(resolved_at) - julianday(created_at)) * 24.0) FILTER (WHERE resolved_at IS NOT NULL), 1) AS "avgResolutionHours"`
+         : `round(avg(extract(epoch FROM (resolved_at - created_at)) / 3600.0) FILTER (WHERE resolved_at IS NOT NULL)::numeric, 1)::float8 AS "avgResolutionHours"`}
      FROM itsm_tickets`,
   );
   return {

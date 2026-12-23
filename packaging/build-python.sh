@@ -3,7 +3,7 @@
 #
 # Steps:
 #   1. Build the Next.js app in standalone mode (.next/standalone = minimal Node server + traced deps)
-#   2. Copy static assets, bundle the DB seed script (CJS) and schema.sql into the standalone bundle
+#   2. Copy static assets, bundle the DB seed script (CJS), schema.sql + schema.sqlite.sql and the stdio bridge
 #   3. Assemble the Python package data directory (python/src/mock_mcp_suite/_app)
 #   4. Build wheel + sdist with hatchling via `python -m build`
 #
@@ -21,6 +21,7 @@ APP_DIR="$PY_DIR/src/mock_mcp_suite/_app"
 STANDALONE="$ROOT/.next/standalone"
 
 echo "[1/5] Building Next.js standalone bundle (NEXT_OUTPUT=standalone)…"
+node scripts/gen-sqlite-schema.mjs
 rm -rf "$ROOT/.next"
 NEXT_OUTPUT=standalone npx next build
 
@@ -32,6 +33,7 @@ else
   mkdir -p "$STANDALONE/public"
 fi
 cp "$ROOT/src/lib/schema.sql" "$STANDALONE/schema.sql"
+cp "$ROOT/src/lib/schema.sqlite.sql" "$STANDALONE/schema.sqlite.sql"
 cp "$ROOT/mcp/stdio-bridge.mjs" "$STANDALONE/stdio-bridge.mjs"
 # Never ship local secrets/config: the CLI injects DATABASE_URL, NEXT_PUBLIC_APP_URL, … at runtime.
 rm -f "$STANDALONE/.env" "$STANDALONE/.env.local" "$STANDALONE/.env.production" "$STANDALONE/.env.development"
@@ -54,7 +56,7 @@ if [ -d "$STANDALONE/.next/node_modules" ]; then
   cp -rL "$STANDALONE/.next/node_modules/." "$APP_DIR/.next/node_modules/"
 fi
 # Smoke-check the bundle layout before packaging
-for f in server.js seed.cjs schema.sql stdio-bridge.mjs .next/static .next/server node_modules/next node_modules/pg; do
+for f in server.js seed.cjs schema.sql schema.sqlite.sql stdio-bridge.mjs .next/static .next/server node_modules/next node_modules/pg; do
   if [ ! -e "$APP_DIR/$f" ]; then echo "ERROR: missing $f in $APP_DIR" >&2; exit 1; fi
 done
 echo "      bundle size: $(du -sh "$APP_DIR" | cut -f1)"

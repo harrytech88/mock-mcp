@@ -1,4 +1,4 @@
-import { query, one } from '../db';
+import { query, one, isSqlite } from '../db';
 import { AppError, badRequest, notFound } from '../errors';
 import { requireUser, getUser, userMap } from './directory';
 
@@ -24,7 +24,9 @@ const EMP_COLS = `u.id, u.email, u.name, u.job_title AS "jobTitle", u.department
   u.manager_email AS "managerEmail", m.name AS "managerName", u.employee_id AS "employeeId", u.phone,
   u.hire_date AS "hireDate", u.employment_type AS "employmentType", u.status, u.avatar_color AS "avatarColor",
   (SELECT count(*)::int FROM users r WHERE lower(r.manager_email) = lower(u.email)) AS "directReports",
-  round(extract(year FROM age(current_date, u.hire_date))::numeric, 1)::float8 AS "tenureYears"`;
+  ${isSqlite()
+    ? `round((julianday('now') - julianday(u.hire_date)) / 365.25, 1) AS "tenureYears"`
+    : `round(extract(year FROM age(current_date, u.hire_date))::numeric, 1)::float8 AS "tenureYears"`}`;
 
 export async function listEmployees(opts: { q?: string; department?: string; location?: string; status?: string; limit?: number } = {}) {
   const where: string[] = [];

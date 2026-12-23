@@ -1,8 +1,8 @@
-# Hướng dẫn sử dụng MCP — Acme Enterprise Mock Suite v1.1.0
+# Hướng dẫn sử dụng MCP — Acme Enterprise Mock Suite v1.1.1
 
 > **Đối tượng:** kỹ sư tích hợp AI agent, người viết prompt, QA và quản trị viên hệ thống mock.
 > **Phạm vi:** xác thực bằng Bearer API key, cách kết nối, khám phá và gọi 119 MCP tools của bộ mock enterprise (Mail, Jira, SharePoint, Calendar + Teams, Slack, Confluence, ServiceNow, Workday, Salesforce, Okta) trên endpoint `/api/mcp`.
-> **Phiên bản:** 1.1.0 · Next.js 16 · PostgreSQL 16 · MCP protocol `2025-06-18` (tương thích `2025-03-26`, `2024-11-05`).
+> **Phiên bản:** 1.1.1 · Next.js 16 · SQLite mặc định (`node:sqlite`) hoặc PostgreSQL 16 · MCP protocol `2025-06-18` (tương thích `2025-03-26`, `2024-11-05`).
 > **Bắt buộc từ v1.1.0:** mọi request tới `/api/mcp` và REST API phải gửi kèm `Authorization: Bearer <api-key>` (xem mục 2).
 
 ---
@@ -18,7 +18,7 @@
 | Xác thực | **Bearer API key bắt buộc** (`Authorization: Bearer <api-key>`, hoặc `X-API-Key`) — key có owner, scopes, trạng thái active/revoked, expires_at; xem mục 2 |
 | Số tool | **119** tools / 13 nhóm |
 | Kiểu trả về | `content[0].text` (JSON pretty-printed) + `structuredContent` (khi kết quả là object) |
-| Dữ liệu | PostgreSQL — dùng chung với UI và REST API |
+| Dữ liệu | **SQLite mặc định** (`~/.mock-mcp/mock-mcp.db`, zero-config) hoặc **PostgreSQL** (`DATABASE_URL=postgresql://…`) — dùng chung với UI và REST API, hành vi giống hệt nhau |
 | UI console | `http://localhost:3050/mcp` (catalog, cấu hình mẫu, playground) |
 | stdio bridge | `mcp/stdio-bridge.mjs` (không cần dependency) |
 
@@ -113,7 +113,7 @@ curl -s -X POST http://localhost:3050/api/keys \
 
 ## 3. Kết nối AI agent
 
-> **Chạy service không cần clone code:** `pip install mock-mcp` → `mock-mcp serve` (cần Node.js ≥ 20 và PostgreSQL; lần đầu tự tạo DB + seed dữ liệu, mặc định `http://127.0.0.1:3050`). Khi dùng package PyPI, client chỉ hỗ trợ stdio có thể dùng lệnh `mock-mcp stdio-bridge` với biến `MCP_API_KEY` thay cho đường dẫn `mcp/stdio-bridge.mjs`. Chi tiết: mục 6 của [`README.md`](../README.md).
+> **Chạy service không cần clone code:** `pip install mock-mcp` → `mock-mcp serve` — mặc định dùng **SQLite** tại `~/.mock-mcp/mock-mcp.db` (không cần cài PostgreSQL; yêu cầu Node.js ≥ 22.13). Lần đầu tự tạo schema + seed dữ liệu, phục vụ tại `http://127.0.0.1:3050`. Muốn dùng PostgreSQL: `mock-mcp serve --database-url postgresql://user:pass@host:5432/enterprise_mock` (Node.js ≥ 20 là đủ). Khi dùng package PyPI, client chỉ hỗ trợ stdio có thể dùng lệnh `mock-mcp stdio-bridge` với biến `MCP_API_KEY` thay cho đường dẫn `mcp/stdio-bridge.mjs`. Chi tiết: mục 6 của [`README.md`](../README.md).
 
 ### 3.1. Client hỗ trợ Streamable HTTP (khuyến nghị)
 
@@ -785,7 +785,12 @@ Trả về kết quả từ mail (hộp thư default actor), Jira, SharePoint, C
 | `isError: true` khi chuyển trạng thái Jira | Sai workflow — xem bảng transition ở mục 6.1. |
 | `403` / `Only the organizer can ...` | Truyền đúng `actor` là organizer của event (hoặc default actor nếu organizer là Alex). |
 | `File too large ... Maximum is 2097152 bytes` | Giới hạn 2 MB cho file SharePoint mock. |
-| Dữ liệu bị "bẩn" sau khi test | `npm run db:reset` — tạo lại schema + seed sạch (xoá toàn bộ dữ liệu hiện có). |
+| Dữ liệu bị "bẩn" sau khi test | `npm run db:reset` (từ source) hoặc `mock-mcp seed --yes` (từ package PyPI) — tạo lại schema + seed sạch cho dialect đang dùng (xoá toàn bộ dữ liệu hiện có). Với SQLite, xoá file `~/.mock-mcp/mock-mcp.db` cũng tương đương reset. |
+| `SQLite storage ... requires Node.js >= 22.13 (node:sqlite)` | Chế độ SQLite mặc định cần Node.js ≥ 22.13. Nâng Node.js lên 22 LTS mới nhất, **hoặc** giữ Node.js ≥ 20 và dùng PostgreSQL: `export DATABASE_URL=postgresql://user:pass@host:5432/enterprise_mock`. |
+| Dữ liệu SQLite được lưu ở đâu? | Mặc định `~/.mock-mcp/mock-mcp.db` (WAL mode). Đổi bằng `MOCK_MCP_DB_PATH=/path/file.db` hoặc `DATABASE_URL=sqlite:///path/file.db` / `--database-url sqlite:///path/file.db`. |
+| `Cannot open the SQLite database ...` | Kiểm tra thư mục chứa file SQLite có quyền ghi với user chạy service; hoặc chọn file khác bằng `--database-url sqlite:///duong/dan/mock-mcp.db`. |
+| Muốn chuyển từ SQLite sang PostgreSQL (hoặc ngược lại) | Chỉ cần đổi `DATABASE_URL` (hoặc `--database-url`) rồi chạy `mock-mcp seed --yes` / `npm run db:reset` để tạo schema + dữ liệu seed trên backend mới. API/MCP tools/dữ liệu seed giống nhau. |
+| Khác biệt nhỏ giữa SQLite và PostgreSQL | `itsm_summary` trả `slaBreachedCount` (số ticket vi phạm SLA); trên từng ticket vẫn là cờ boolean `slaBreached`. Excerpt/snippet tìm kiếm trên SQLite không lược bỏ ký hiệu Markdown; `tenureYears`/`avgResolutionHours` tính xấp xỉ tương đương. |
 | Ngày tháng trong dữ liệu seed bị cũ | Seed dùng thời gian tương đối lúc chạy; chạy lại `npm run db:reset` để làm mới lịch/tuần. |
 | `npm run smoke` fail vài check | Kiểm tra server đang chạy bản build mới nhất (`npm run build && npm start`), DB đã seed (`npm run db:reset`). |
 
@@ -801,7 +806,8 @@ Trả về kết quả từ mail (hộp thư default actor), Jira, SharePoint, C
 - **Tool phá huỷ:** nên yêu cầu agent xác nhận trước khi gọi các tool có `destructiveHint: true`. Nên cấp key theo nguyên tắc tối thiểu quyền (ví dụ key chỉ đọc, hoặc chỉ `jira:*`) thay vì dùng key `*` cho mọi agent.
 - **Raw key chỉ hiển thị một lần:** khi tạo key mới, hãy lưu ngay; nếu mất phải thu hồi và tạo key khác.
 - **Giới hạn dữ liệu:** file ≤ 2 MB; email body là text thuần; không có đính kèm nhị phân thực; không gửi mail/notification ra ngoài.
-- **Reset:** `npm run db:reset` đưa toàn bộ hệ thống về trạng thái seed ban đầu (mất mọi thay đổi).
+- **Lưu trữ:** mặc định SQLite một file (`node:sqlite`, WAL) — phù hợp service phụ trợ cục bộ một process, không chia sẻ file qua NFS. PostgreSQL (tùy chọn) cho nhiều process/instance dùng chung dữ liệu. Hành vi API/MCP/dữ liệu seed giống nhau ở cả hai backend.
+- **Reset:** `npm run db:reset` (hoặc `mock-mcp seed --yes`) đưa toàn bộ hệ thống về trạng thái seed ban đầu (mất mọi thay đổi); với SQLite có thể xoá trực tiếp file `~/.mock-mcp/mock-mcp.db`.
 
 ---
 

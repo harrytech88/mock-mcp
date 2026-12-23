@@ -131,7 +131,7 @@ function ServiceNowPage() {
           <div className="card-body">
             <div className="stat-tiles">
               <div className="stat-tile"><div className="v">{summary.open}</div><div className="l">Open tickets</div></div>
-              <div className="stat-tile"><div className="v" style={{ color: summary.slaBreached ? 'var(--red-600)' : undefined }}>{summary.slaBreached}</div><div className="l">SLA breached</div></div>
+              <div className="stat-tile"><div className="v" style={{ color: summary.slaBreachedCount ? 'var(--red-600)' : undefined }}>{summary.slaBreachedCount}</div><div className="l">SLA breached</div></div>
               <div className="stat-tile"><div className="v">{summary.resolvedLast7Days}</div><div className="l">Resolved in last 7 days</div></div>
               <div className="stat-tile"><div className="v">{summary.avgResolutionHours != null ? `${summary.avgResolutionHours}h` : '—'}</div><div className="l">Avg. resolution time</div></div>
             </div>

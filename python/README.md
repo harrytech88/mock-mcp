@@ -1,6 +1,6 @@
 # mock-mcp — Acme Enterprise Mock Suite
 
-Chạy bộ **mock hệ thống enterprise** (Mail/Outlook, Jira, SharePoint, Calendar + Microsoft Teams, Slack, Confluence, ServiceNow, Workday, Salesforce, Okta) như **một service phụ trợ cục bộ** chỉ với một lệnh `pip install` — **không cần clone source code, không cần `npm install`, không cần build**.
+Chạy bộ **mock hệ thống enterprise** (Mail/Outlook, Jira, SharePoint, Calendar + Microsoft Teams, Slack, Confluence, ServiceNow, Workday, Salesforce, Okta) như **một service phụ trợ cục bộ** chỉ với một lệnh `pip install` — **không cần clone source code, không cần `npm install`, không cần build, không cần cài PostgreSQL**.
 
 Package đã đóng gói sẵn:
 
@@ -9,8 +9,7 @@ Package đã đóng gói sẵn:
 - **MCP server** (Streamable HTTP, JSON-RPC 2.0) với **119 tools / 13 nhóm** cho AI agent
 - **Xác thực Bearer API key** (hash SHA-256, owner, scopes, thu hồi, hết hạn) + 5 key mẫu
 - **Script khởi tạo database + dữ liệu mẫu** (15 nhân viên, ~100 email, 29 issue, 18 file, 14 event, 13 ticket, 10 opportunity…)
-
-Dữ liệu lưu trong **PostgreSQL** (bạn có thể dùng chung một Postgres cho nhiều dự án; mỗi dự án có thể trỏ tới database riêng).
+- **Lưu trữ:** **SQLite là mặc định** (zero-config, file tại `~/.mock-mcp/mock-mcp.db`, tự tạo + seed ở lần chạy đầu). **PostgreSQL vẫn được hỗ trợ đầy đủ** nếu bạn muốn dùng chung hạ tầng với dự án khác (`DATABASE_URL=postgresql://…`).
 
 ---
 
@@ -19,35 +18,44 @@ Dữ liệu lưu trong **PostgreSQL** (bạn có thể dùng chung một Postgre
 | Thành phần | Yêu cầu |
 |---|---|
 | Python | ≥ 3.9 (chỉ để chạy CLI `mock-mcp`) |
-| Node.js | **≥ 20** tại thời điểm chạy (service chạy trên Node runtime; package đã kèm sẵn app đã build) |
-| PostgreSQL | ≥ 14 (Docker hoặc cài sẵn). Database sẽ được **tự động tạo** nếu chưa có (khi user có quyền `CREATEDB`). |
+| Node.js | **≥ 22.13** cho chế độ SQLite mặc định (dùng `node:sqlite` có sẵn của Node). Nếu dùng PostgreSQL: Node ≥ 20 là đủ. |
+| Database | **Không cần cài gì** (SQLite mặc định). Tùy chọn: PostgreSQL ≥ 14 nếu đặt `DATABASE_URL=postgresql://…`. |
 
-## Cài đặt
+## Cài đặt & chạy (15 giây, không cần Docker)
 
 ```bash
 pip install mock-mcp
-```
-
-## Bắt đầu nhanh (30 giây)
-
-```bash
-# 1. PostgreSQL (bỏ qua nếu bạn đã có sẵn Postgres)
-docker run -d --name mock-mcp-pg \
-  -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=enterprise_mock \
-  -p 5432:5432 postgres:16-alpine
-
-# 2. Trỏ tới database (hoặc dùng --database-url, hoặc mặc định postgresql://postgres:postgres@127.0.0.1:5432/enterprise_mock)
-export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/enterprise_mock
-
-# 3. Chạy service — lần đầu tự tạo schema + seed dữ liệu mẫu
 mock-mcp serve
 ```
+
+Lần chạy đầu tiên tự động:
+1. Tạo file SQLite `~/.mock-mcp/mock-mcp.db` (cùng thư mục với `schema.sqlite.sql`)
+2. Seed dữ liệu mẫu Acme Corp + 5 API key
+3. Khởi động service tại **http://localhost:3050**
 
 Mở **http://localhost:3050** → đăng nhập bằng một trong các demo API key bên dưới → khám phá 10 hệ thống và MCP Console (`/mcp`).
 
 ```bash
-mock-mcp doctor   # kiểm tra Node.js, database, cổng trước khi chạy
+mock-mcp doctor   # kiểm tra Node.js, database (SQLite/PostgreSQL), cổng
 ```
+
+### Tùy chọn database
+
+```bash
+# Mặc định — SQLite zero-config tại ~/.mock-mcp/mock-mcp.db
+mock-mcp serve
+
+# SQLite ở đường dẫn khác
+mock-mcp serve --database-url sqlite:///var/lib/mock-mcp/data.db
+# hoặc: MOCK_MCP_DB_PATH=/var/lib/mock-mcp/data.db mock-mcp serve
+
+# PostgreSQL (tùy chọn) — cần PostgreSQL ≥ 14
+docker run -d --name mock-mcp-pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=enterprise_mock -p 5432:5432 postgres:16-alpine
+mock-mcp serve --database-url postgresql://postgres:postgres@127.0.0.1:5432/enterprise_mock
+# hoặc: export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/enterprise_mock
+```
+
+Với PostgreSQL, database sẽ được tự động tạo nếu chưa có (khi user có quyền `CREATEDB`) và tự seed ở lần chạy đầu. Dữ liệu seed và hành vi API/MCP giống nhau ở cả hai backend.
 
 ## Demo API key
 
@@ -112,26 +120,28 @@ Tool tiêu biểu: `workspace_digest` (daily briefing), `search_everything` (tì
 
 | Lệnh | Mô tả |
 |---|---|
-| `mock-mcp` / `mock-mcp serve` | Chạy service (mặc định `127.0.0.1:3050`). Lần đầu tự tạo database/schema và seed dữ liệu. |
-| `mock-mcp serve --port 8080 --host 0.0.0.0` | Đổi cổng / lắng nghe mọi interface (cho Docker, WSL, máy khác trong LAN). |
-| `mock-mcp serve --database-url postgresql://user:pass@host:5432/db` | Trỏ tới PostgreSQL khác (hoặc dùng biến môi trường `DATABASE_URL`). |
+| `mock-mcp` / `mock-mcp serve` | Chạy service (mặc định `127.0.0.1:3050`). Database trống/chưa có → tự tạo schema + seed. |
+| `mock-mcp serve --port 8080 --host 0.0.0.0` | Đổi cổng / lắng nghe mọi interface (Docker, WSL, LAN). |
+| `mock-mcp serve --database-url sqlite:///path/to/file.db` | Dùng file SQLite khác (mặc định `~/.mock-mcp/mock-mcp.db`). |
+| `mock-mcp serve --database-url postgresql://user:pass@host:5432/db` | Dùng PostgreSQL (hoặc đặt `DATABASE_URL`). |
 | `mock-mcp serve --app-url http://mock.internal:3050` | Base URL dùng để sinh link join Teams. |
 | `mock-mcp serve --no-auto-seed` | Không tự seed khi database trống. |
 | `mock-mcp seed --yes` | **Xoá toàn bộ dữ liệu**, tạo lại schema và seed dữ liệu mẫu mới (ngày giờ tính theo thời điểm chạy). |
-| `mock-mcp doctor` | Kiểm tra Node.js, bundle app, kết nối PostgreSQL, schema và cổng. |
-| `mock-mcp stdio-bridge --api-key <key>` | Cầu nối stdio ↔ HTTP cho MCP client chỉ hỗ trợ stdio (đọc/ghi JSON-RPC trên stdin/stdout). |
+| `mock-mcp doctor` | Kiểm tra Node.js, bundle app, database (SQLite/PostgreSQL: tồn tại, schema, seed) và cổng. |
+| `mock-mcp stdio-bridge --api-key <key>` | Cầu nối stdio ↔ HTTP cho MCP client chỉ hỗ trợ stdio. |
 | `mock-mcp version` | In phiên bản package và app bundle. |
 
 ### Biến môi trường
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
-| `DATABASE_URL` | `postgresql://postgres:postgres@127.0.0.1:5432/enterprise_mock` | Kết nối PostgreSQL |
-| `PORT` / `HOST` | `3050` / `127.0.0.1` | Cổng và địa chỉ lắng nghe |
-| `NEXT_PUBLIC_APP_URL` | `http://localhost:<port>` | Base URL cho link Teams |
-| `MCP_DEFAULT_ACTOR` | `alex.chen@acme.com` | User fallback khi không có key owner |
-| `MCP_API_KEY` | — | Key cho `stdio-bridge` (gửi dạng Bearer) |
-| `MOCK_MCP_NODE` | `node` | Đường dẫn tới binary Node.js nếu không có trên `PATH` |
+| `DATABASE_URL` | *(không đặt → SQLite)* | `postgresql://user:pass@host:5432/db` hoặc `sqlite:///path/to/file.db`. Không đặt = SQLite tại `MOCK_MCP_DB_PATH` / `~/.mock-mcp/mock-mcp.db`. |
+| `MOCK_MCP_DB_PATH` | `~/.mock-mcp/mock-mcp.db` | Đường dẫn file SQLite mặc định (khi không đặt `DATABASE_URL`). |
+| `PORT` / `HOST` | `3050` / `127.0.0.1` | Cổng và địa chỉ lắng nghe. |
+| `NEXT_PUBLIC_APP_URL` | `http://localhost:<port>` | Base URL cho link Teams. |
+| `MCP_DEFAULT_ACTOR` | `alex.chen@acme.com` | User fallback khi không có key owner. |
+| `MCP_API_KEY` | — | Key cho `stdio-bridge` (gửi dạng Bearer). |
+| `MOCK_MCP_NODE` | `node` | Đường dẫn tới binary Node.js nếu không có trên `PATH`. |
 
 ## Chạy như service nền (systemd)
 
@@ -139,12 +149,14 @@ Tool tiêu biểu: `workspace_digest` (daily briefing), `search_everything` (tì
 # /etc/systemd/system/mock-mcp.service
 [Unit]
 Description=Acme Enterprise Mock Suite (mock-mcp)
-After=network-online.target postgresql.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]
 ExecStart=/usr/local/bin/mock-mcp serve --host 127.0.0.1 --port 3050
-Environment=DATABASE_URL=postgresql://mock:secret@127.0.0.1:5432/enterprise_mock
+# Mặc định dùng SQLite tại ~/.mock-mcp/mock-mcp.db (của user chạy service).
+# Tuỳ chọn SQLite khác: Environment=MOCK_MCP_DB_PATH=/var/lib/mock-mcp/mock-mcp.db
+# Tuỳ chọn PostgreSQL:  Environment=DATABASE_URL=postgresql://mock:secret@127.0.0.1:5432/enterprise_mock
 Environment=MCP_DEFAULT_ACTOR=alex.chen@acme.com
 Restart=on-failure
 RestartSec=3
@@ -157,15 +169,16 @@ WantedBy=multi-user.target
 sudo systemctl daemon-reload && sudo systemctl enable --now mock-mcp
 ```
 
-Hoặc đơn giản: `nohup mock-mcp serve > mock-mcp.log 2>&1 &`, hay dùng `tmux`/`pm2`/`supervisord`. Nhiều dự án có thể dùng chung một instance: mỗi dự án trỏ MCP client tới `http://localhost:3050/api/mcp` với key riêng (tạo key theo scope từng hệ thống).
+Hoặc đơn giản: `nohup mock-mcp serve > mock-mcp.log 2>&1 &`, hay dùng `tmux`/`pm2`/`supervisord`. Nhiều dự án có thể dùng chung một instance: mỗi dự án trỏ MCP client tới `http://localhost:3050/api/mcp` với key riêng (tạo key theo scope từng hệ thống). Nếu muốn tách dữ liệu hoàn toàn, chạy thêm instance với `--port` khác và `--database-url sqlite:///path/riêng.db` (hoặc database Postgres riêng).
 
 ## Lưu ý & giới hạn
 
+- **SQLite (mặc định):** một file duy nhất (`~/.mock-mcp/mock-mcp.db`, journal WAL), không cần cài đặt hay cấu hình gì; phù hợp cho service phụ trợ cục bộ. Xoá file = reset sạch (hoặc `mock-mcp seed --yes`). Không khuyến nghị cho nhiều process ghi đồng thời qua NFS/network share.
+- **PostgreSQL (tùy chọn):** dùng khi cần nhiều instance/process chia sẻ dữ liệu hoặc hạ tầng sẵn có; hành vi API/MCP/tool giống hệt SQLite.
 - Đây là **mock nội bộ**: không có TLS, không có OAuth/OIDC, không rate limit; không expose trực tiếp ra Internet. Dùng `--host 127.0.0.1` (mặc định) hoặc đặt sau reverse proxy có kiểm soát.
 - **Raw API key mẫu** được công bố trong tài liệu để tiện demo; key tạo mới chỉ hiển thị raw **một lần** (server chỉ lưu SHA-256 hash).
 - File SharePoint mock giới hạn 2 MB; email không gửi ra ngoài; dữ liệu seed dùng thời gian tương đối lúc seed — chạy `mock-mcp seed --yes` để làm mới.
-- Cần **Node.js ≥ 20** trên máy chạy service (package Python không kèm Node runtime).
-- Database mặc định `enterprise_mock` — nếu dùng chung Postgres với dự án khác, có thể tạo database riêng: `--database-url postgresql://user:pass@host:5432/mock_mcp_other`.
+- Cần **Node.js ≥ 22.13** cho chế độ SQLite mặc định (package Python không kèm Node runtime). Với Node.js 20–22.12, dùng PostgreSQL để chạy được.
 
 ## Tài liệu đầy đủ
 
@@ -177,4 +190,4 @@ Hoặc đơn giản: `nohup mock-mcp serve > mock-mcp.log 2>&1 &`, hay dùng `tm
 
 ### English summary
 
-`mock-mcp` packages the Acme Enterprise Mock Suite (Next.js UI + REST API + MCP server with 119 tools, bearer API-key auth, PostgreSQL storage) as a pip-installable service. Requirements: Python 3.9+, Node.js 20+ at runtime, PostgreSQL 14+. Run `pip install mock-mcp`, start Postgres, then `mock-mcp serve` — the first start creates and seeds the database automatically. Open <http://localhost:3050>, sign in with the full-access demo key and connect any MCP client to `http://localhost:3050/api/mcp` with `Authorization: Bearer <api-key>`.
+`mock-mcp` packages the Acme Enterprise Mock Suite (Next.js UI + REST API + MCP server with 119 tools, bearer API-key auth) as a pip-installable service. **Storage defaults to a zero-config SQLite file (`~/.mock-mcp/mock-mcp.db`); PostgreSQL remains fully supported via `DATABASE_URL=postgresql://…`.** Requirements: Python 3.9+, Node.js 22.13+ for the default SQLite mode (Node.js 20+ with PostgreSQL). Run `pip install mock-mcp && mock-mcp serve` — the first start creates and seeds the database automatically. Open <http://localhost:3050>, sign in with the full-access demo key and connect any MCP client to `http://localhost:3050/api/mcp` with `Authorization: Bearer <api-key>`.

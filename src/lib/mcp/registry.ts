@@ -14,7 +14,7 @@ import { identityTools } from './tools/identity';
 
 export const SERVER_NAME = 'acme-enterprise-mock';
 export const SERVER_TITLE = 'Acme Enterprise Mock Suite';
-export const SERVER_VERSION = '1.1.0';
+export const SERVER_VERSION = '1.1.1';
 
 export const GROUP_ORDER = [
   'Workspace', 'Directory', 'Mail', 'Jira', 'SharePoint', 'Calendar', 'Teams',
