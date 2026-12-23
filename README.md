@@ -23,6 +23,7 @@ Toàn bộ REST API và MCP endpoint được bảo vệ bằng **Bearer API key
 | Xác thực | Bearer API key bắt buộc cho REST + MCP · 5 key mẫu trong seed · quản lý tại `/api-keys` |
 | Cơ sở dữ liệu | PostgreSQL `enterprise_mock` — 36 bảng · seed sạch bằng `npm run db:reset` |
 | UI đang chạy | http://localhost:3050 (bản production build) |
+| Phân phối | **PyPI `mock-mcp`** (wheel ~4 MB, đóng gói sẵn Next.js standalone + CLI Python) — `pip install mock-mcp && mock-mcp serve`; workflow `.github/workflows/publish-pypi.yml` |
 
 **Thay đổi gần nhất**
 
@@ -192,7 +193,80 @@ npm run smoke          # 215 kiểm tra end-to-end: auth/scopes, MCP (13 nhóm),
 docker exec chamhoc-postgres psql -U chamhoc -d chamhoc -c "CREATE DATABASE enterprise_mock;"
 ```
 
-## 6. Cấu trúc thư mục
+## 6. Cài đặt như service từ PyPI (`pip install mock-mcp`)
+
+Mục tiêu: dự án khác chỉ cần **cài và chạy service**, không clone source, không `npm install`, không build.
+
+```bash
+pip install mock-mcp
+
+# PostgreSQL (bỏ qua nếu đã có sẵn)
+docker run -d --name mock-mcp-pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=enterprise_mock -p 5432:5432 postgres:16-alpine
+
+export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/enterprise_mock
+mock-mcp serve          # lần đầu tự tạo database (nếu thiếu) + schema + seed, sau đó chạy tại http://127.0.0.1:3050
+```
+
+**Yêu cầu runtime:** Python ≥ 3.9 (chỉ cho CLI), **Node.js ≥ 20** (service chạy trên Node runtime — wheel đã kèm app đã build, không kèm Node), PostgreSQL ≥ 14 (database được tạo tự động nếu user có quyền `CREATEDB`).
+
+**Package gồm:** Next.js standalone server (14 trang UI + 15 route API + MCP endpoint), script seed database (`seed.cjs`, đã bundle `pg`), `schema.sql`, MCP stdio bridge và CLI Python (không có dependency Python ngoài stdlib).
+
+| Lệnh | Mô tả |
+|---|---|
+| `mock-mcp` / `mock-mcp serve` | Chạy service (mặc định `127.0.0.1:3050`); tự tạo DB + seed nếu database trống |
+| `mock-mcp serve --port 8080 --host 0.0.0.0` | Đổi cổng / lắng nghe mọi interface |
+| `mock-mcp serve --database-url postgresql://...` | Trỏ tới PostgreSQL khác (hoặc `DATABASE_URL`) |
+| `mock-mcp seed --yes` | Reset toàn bộ dữ liệu + seed mới (bắt buộc `--yes` khi không tương tác) |
+| `mock-mcp doctor` | Kiểm tra Node.js, bundle app, kết nối PostgreSQL, schema và cổng |
+| `mock-mcp stdio-bridge --api-key <key>` | Cầu nối stdio ↔ HTTP cho MCP client chỉ hỗ trợ stdio (Claude Desktop, Cursor bản cũ…) |
+| `mock-mcp version` | In phiên bản package + app bundle |
+
+Cấu hình MCP client với package (không cần clone code):
+
+```json
+{
+  "mcpServers": {
+    "acme-enterprise-mock": {
+      "type": "http",
+      "url": "http://localhost:3050/api/mcp",
+      "headers": { "Authorization": "Bearer acme_live_fa_7Hq2Lm9Xr4Tz8Kp3Wv6Nc1Bd5Gs0Jy" }
+    }
+  }
+}
+```
+
+```json
+{
+  "mcpServers": {
+    "acme-enterprise-mock": {
+      "command": "mock-mcp",
+      "args": ["stdio-bridge"],
+      "env": { "MCP_API_KEY": "acme_live_fa_7Hq2Lm9Xr4Tz8Kp3Wv6Nc1Bd5Gs0Jy" }
+    }
+  }
+}
+```
+
+Chạy nền bằng systemd (ví dụ `ExecStart=/usr/local/bin/mock-mcp serve --host 127.0.0.1 --port 3050` + `Environment=DATABASE_URL=...`), `nohup`, `tmux`/`pm2`/`supervisord`… Nhiều dự án có thể dùng chung một instance; mỗi dự án nên tạo API key riêng theo scope cần thiết tại `/api-keys`.
+
+### 6.1. Build & phát hành package lên PyPI
+
+```bash
+# Cần: pip install build twine (hoặc dùng venv riêng và truyền PYTHON=...)
+npm run package:py                  # = bash packaging/build-python.sh
+# → build Next standalone, bundle seed, gom vào python/src/mock_mcp_suite/_app, tạo python/dist/*.whl + *.tar.gz
+
+twine check python/dist/*           # kiểm tra metadata
+twine upload python/dist/*          # cần tài khoản/token PyPI (hoặc ~/.pypirc)
+```
+
+Quy trình build gồm 5 bước trong `packaging/build-python.sh`: (1) `NEXT_OUTPUT=standalone next build` (loại `sharp`/`@img` khỏi bundle để wheel gọn ~4 MB); (2) copy `.next/static`, `schema.sql`, `stdio-bridge.mjs`; (3) bundle `scripts/seed.ts` → `seed.cjs` (esbuild, self-contained); (4) gom vào `_app` (materialise symlink `.next/node_modules/<pkg>-<hash>` → thư mục thật để wheel không bị mất `node_modules/pg`); (5) `python -m build` với backend hatchling.
+
+**Tự động hoá:** workflow [`.github/workflows/publish-pypi.yml`](.github/workflows/publish-pypi.yml) — khi push tag `v*` (ví dụ `v1.1.0`), CI build wheel, cài thử vào venv sạch, chạy `mock-mcp serve` với PostgreSQL service để kiểm tra auto-seed + auth + MCP (119 tool) + stdio bridge, rồi publish lên PyPI qua **Trusted Publishing (OIDC)**. Cần cấu hình một lần trên PyPI: thêm trusted publisher `harrytech88 / mock-mcp / publish-pypi.yml / environment pypi` (hoặc thay bằng secret `PYPI_API_TOKEN`).
+
+> Trạng thái: package đã build và kiểm thử thành công cục bộ (`mock-mcp-1.1.0-py3-none-any.whl` ~4.0 MB, `twine check` PASSED, cài trong venv sạch chạy end-to-end). Tên `mock-mcp` còn trống trên PyPI tại thời điểm kiểm tra; việc upload cần thông tin xác thực PyPI của chủ dự án (chưa được cấu hình trong môi trường này).
+
+## 7. Cấu trúc thư mục
 
 ```
 ├── mcp/
@@ -203,6 +277,14 @@ docker exec chamhoc-postgres psql -U chamhoc -d chamhoc -c "CREATE DATABASE ente
 ├── docs/
 │   ├── MCP_USAGE.md              # Hướng dẫn sử dụng MCP (tiếng Việt)
 │   └── RELEASE_NOTES.md          # Release notes (v1.1.0, v1.0.0)
+├── packaging/
+│   └── build-python.sh           # Build Next standalone + đóng gói wheel/sdist PyPI
+├── python/                       # Package PyPI `mock-mcp` (CLI Python + app bundle _app/ sinh lúc build)
+│   ├── pyproject.toml            # hatchling backend, console script `mock-mcp`
+│   ├── README.md                 # Nội dung trang PyPI
+│   └── src/mock_mcp_suite/       # cli.py (serve/seed/doctor/stdio-bridge/version), _app/ (generated)
+├── .github/workflows/
+│   └── publish-pypi.yml          # CI: build + test wheel với PostgreSQL + publish khi push tag v*
 ├── src/
 │   ├── app/
 │   │   ├── page.tsx              # Overview dashboard
@@ -228,7 +310,7 @@ docker exec chamhoc-postgres psql -U chamhoc -d chamhoc -c "CREATE DATABASE ente
 └── .env / .env.example
 ```
 
-## 7. NPM scripts
+## 8. NPM scripts
 
 | Lệnh | Mô tả |
 |---|---|
@@ -239,8 +321,9 @@ docker exec chamhoc-postgres psql -U chamhoc -d chamhoc -c "CREATE DATABASE ente
 | `npm run smoke` | Smoke test HTTP: auth/scopes + MCP + REST + quản lý key + UI + stdio bridge |
 | `npm run typecheck` | Kiểm tra TypeScript |
 | `npm run mcp:stdio` | Chạy stdio bridge (cần `MCP_API_KEY` khi kết nối server) |
+| `npm run package:py` | Build wheel + sdist PyPI vào `python/dist/` (cần `pip install build`; có thể truyền `PYTHON=/path/to/venv/bin/python`) |
 
-## 8. Biến môi trường
+## 9. Biến môi trường
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
@@ -250,7 +333,7 @@ docker exec chamhoc-postgres psql -U chamhoc -d chamhoc -c "CREATE DATABASE ente
 | `MCP_API_KEY` | *(chỉ dùng cho stdio bridge)* | Key để bridge gửi kèm `Authorization: Bearer` tới `/api/mcp` |
 | `MCP_URL` | `http://localhost:3050/api/mcp` | Endpoint cho stdio bridge |
 
-## 9. Dữ liệu seed
+## 10. Dữ liệu seed
 
 - **15 nhân viên** Acme Corp (CEO, CTO, CFO, VP Engineering, Engineering Managers, SRE, PM, IT, Security, Sales, CSM, HR, Finance) với manager, phòng ban, địa điểm, mã nhân viên.
 - **5 API key mẫu**: full access (Alex), read-only (Priya), sales assistant (James), revoked (David), expired (David).
@@ -264,7 +347,7 @@ docker exec chamhoc-postgres psql -U chamhoc -d chamhoc -c "CREATE DATABASE ente
 - **10 đơn nghỉ phép** (4 đơn đang chờ Alex duyệt), **6 CRM account**, 8 contact, 7 lead, 10 opportunity, 7 activity.
 - **9 Okta group**, 10 SSO app, assignment trực tiếp + theo group, 10 audit event.
 
-## 10. Ghi chú & giới hạn (mock)
+## 11. Ghi chú & giới hạn (mock)
 
 - **Xác thực mô phỏng:** có bearer API key + scopes + thu hồi + hết hạn + đếm request, nhưng không có RBAC theo từng bản ghi, không có OAuth/OIDC, không mã hoá TLS (chạy HTTP nội bộ). Không expose ra Internet công khai.
 - **Cookie dự phòng cho trình duyệt:** UI mirror key vào cookie `acme_api_key` (không HttpOnly) để link tải file hoạt động; đây là tiện ích cho mock, không phải cơ chế bảo mật.
@@ -276,13 +359,14 @@ docker exec chamhoc-postgres psql -U chamhoc -d chamhoc -c "CREATE DATABASE ente
 - **ServiceNow SLA** tính theo giờ: P1 = 4h, P2 = 8h, P3 = 24h, P4 = 72h kể từ lúc tạo (tính lại khi đổi priority).
 - **MCP** là stateless Streamable HTTP: chỉ hỗ trợ `POST /api/mcp` (JSON hoặc batch JSON-RPC 2.0, bắt buộc Bearer key); `GET /api/mcp` trả `405` (không mở SSE stream). Hỗ trợ protocol version `2025-06-18`, `2025-03-26`, `2024-11-05`.
 
-## 11. Kiểm thử
+## 12. Kiểm thử
 
 - `npm run typecheck` — TypeScript strict pass.
 - `npm run smoke` — **215 checks**: xác thực & phân quyền (401/403, cookie, X-API-Key, key revoked/expired, lọc tools theo scope, default actor = key owner), giao thức MCP (initialize, ping, tools/list, tools/call, batch, lỗi JSON-RPC), toàn bộ luồng mutation của 13 nhóm tool, quản lý API key (tạo → dùng → thu hồi), 23 REST endpoint, 13 UI route, stdio bridge (có và không có key).
+- **Đóng gói PyPI:** `npm run package:py` tạo `mock_mcp-1.1.0-py3-none-any.whl` (~4.0 MB) + sdist, `twine check` PASSED; cài wheel trong venv Python 3.10 sạch và kiểm thử end-to-end: `mock-mcp doctor`, `mock-mcp serve` tự tạo database `pkgtest_auto` + seed + phục vụ UI/MCP (401 khi thiếu key, 119 tool với key Full access, 60 tool với key Read-only, REST trả 4 project), `mock-mcp stdio-bridge` (có key → initialize + tools/list; không key → JSON-RPC `-32001`), `mock-mcp seed --yes` reset dữ liệu.
 - Kiểm tra UI bằng Chrome headless (51 tương tác thực): màn hình đăng nhập + demo key, dashboard, mail reply/compose, Jira drawer/board, SharePoint preview/versions/sharing, Calendar RSVP, Slack, Confluence, các drawer ServiceNow/Workday/Salesforce/Okta, MCP playground, trang API Keys (tạo key, hiện raw key một lần, thu hồi), sign out, đăng nhập bằng key read-only và bị chặn quản lý key — không có lỗi console.
 
-## 12. Git & repository
+## 13. Git & repository
 
 - **Remote:** `git@github.com:harrytech88/mock-mcp.git` (nhánh chính `main`)
 - **Clone & chạy:**
@@ -298,3 +382,4 @@ npm run build && npm start   # http://localhost:3050
 
 - **Không commit:** `.env` (chỉ commit `.env.example`), `node_modules/`, `.next/`, `*.tsbuildinfo`, `next-env.d.ts`.
 - **Quy trình gợi ý:** tạo nhánh `feat/<ten-tinh-nang>` → commit → mở pull request vào `main`; trước khi merge chạy `npm run typecheck && npm run build && npm run smoke`.
+- **Phát hành PyPI:** cập nhật version đồng bộ ở 4 nơi (`package.json`, `python/pyproject.toml`, `python/src/mock_mcp_suite/__init__.py` & `cli.py` → `__version__`, `SERVER_VERSION` trong `src/lib/mcp/registry.ts`) → commit → `git tag vX.Y.Z && git push origin vX.Y.Z` → workflow `Publish to PyPI` tự build, test và publish.

@@ -1,0 +1,124 @@
+name: Publish to PyPI
+
+# Publishes the `mock-mcp` Python package (bundled Next.js standalone server + CLI) to PyPI.
+#
+# Trigger options:
+#   • Push a tag like v1.1.0  → builds, tests the wheel against PostgreSQL, then publishes to PyPI.
+#   • Run this workflow manually (workflow_dispatch) → builds + tests only (no publish).
+#
+# One-time PyPI setup (recommended: Trusted Publishing, no API token needed):
+#   1. Create the project "mock-mcp" on PyPI (or add a pending trusted publisher when publishing the first time).
+#   2. PyPI → project → Publishing → Add a new pending/trusted publisher:
+#        Owner: harrytech88 · Repository: mock-mcp · Workflow name: publish-pypi.yml · Environment: pypi
+#   3. In GitHub → Settings → Environments, create an environment named "pypi" (optionally add reviewers).
+#   Alternative (token): add a repository secret PYPI_API_TOKEN and replace the publish step with:
+#        uses: pypa/gh-action-pypi-publish@release/v1
+#        with: { password: ${{ secrets.PYPI_API_TOKEN }}, packages-dir: python/dist/ }
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build wheel + test against PostgreSQL
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: enterprise_mock
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Install Python build tooling
+        run: python -m pip install --upgrade pip build twine
+
+      - name: Build standalone app bundle + wheel + sdist
+        run: PYTHON=python bash packaging/build-python.sh
+
+      - name: Check package metadata (twine)
+        run: twine check python/dist/*
+
+      - name: Install the built wheel in a clean venv
+        run: |
+          python -m venv /tmp/venv-pkg
+          /tmp/venv-pkg/bin/pip install python/dist/mock_mcp-*.whl
+
+      - name: Test the installed package (auto-seed, serve, auth, MCP)
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/enterprise_mock
+        run: |
+          set -euo pipefail
+          V=/tmp/venv-pkg/bin/mock-mcp
+          $V version
+          $V doctor --port 3050
+          # first run must auto-create schema, seed demo data and start the service
+          nohup $V serve --port 3050 > /tmp/mock-mcp.log 2>&1 &
+          for i in $(seq 1 40); do sleep 1; curl -sf -o /dev/null http://127.0.0.1:3050/ && break; done
+          head -20 /tmp/mock-mcp.log
+          KEY=acme_live_fa_7Hq2Lm9Xr4Tz8Kp3Wv6Nc1Bd5Gs0Jy
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3050/)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3050/api/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"ping"}')" = "401"
+          TOOLS=$(curl -s -X POST http://127.0.0.1:3050/api/mcp -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python -c "import sys,json; print(len(json.load(sys.stdin)['result']['tools']))")
+          echo "tools: $TOOLS"; test "$TOOLS" = "119"
+          curl -s -X POST http://127.0.0.1:3050/api/mcp -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+            -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"workspace_digest","arguments":{}}}' | python -c "import sys,json; r=json.load(sys.stdin)['result']; assert not r['isError'] and 'summary' in r['structuredContent']; print('workspace_digest ok')"
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"ping"}' | $V stdio-bridge --url http://127.0.0.1:3050/api/mcp --api-key "$KEY" | grep -q '"result"'
+          $V seed --yes | tail -2
+          kill %1 2>/dev/null || true
+
+      - name: Upload distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: python/dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish to PyPI
+    needs: build-and-test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/mock-mcp
+    permissions:
+      id-token: write # Trusted Publishing (OIDC) — no API token stored in GitHub
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: dist
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/

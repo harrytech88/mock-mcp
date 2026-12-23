@@ -113,6 +113,8 @@ curl -s -X POST http://localhost:3050/api/keys \
 
 ## 3. Kết nối AI agent
 
+> **Chạy service không cần clone code:** `pip install mock-mcp` → `mock-mcp serve` (cần Node.js ≥ 20 và PostgreSQL; lần đầu tự tạo DB + seed dữ liệu, mặc định `http://127.0.0.1:3050`). Khi dùng package PyPI, client chỉ hỗ trợ stdio có thể dùng lệnh `mock-mcp stdio-bridge` với biến `MCP_API_KEY` thay cho đường dẫn `mcp/stdio-bridge.mjs`. Chi tiết: mục 6 của [`README.md`](../README.md).
+
 ### 3.1. Client hỗ trợ Streamable HTTP (khuyến nghị)
 
 Trỏ trực tiếp tới `http://localhost:3050/api/mcp`.

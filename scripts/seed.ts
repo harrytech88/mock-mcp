@@ -28,11 +28,87 @@ const dayAt = (offset: number, hour: number, minute = 0) => {
 
 type Q = { query: (text: string, params?: unknown[]) => Promise<pg.QueryResult<any>> };
 
+/** Quote a PostgreSQL identifier (database name) safely. */
+function quoteIdent(name: string): string {
+  return '"' + name.replace(/"/g, '""') + '"';
+}
+
+/**
+ * Connect to PostgreSQL. If the target database does not exist yet (SQLSTATE 3D000), try to create it
+ * by connecting to the "postgres" maintenance database with the same credentials.
+ */
+async function connectClient(url: string): Promise<pg.Client> {
+  const client = new pg.Client({ connectionString: url });
+  try {
+    await client.connect();
+    return client;
+  } catch (err: any) {
+    const code = err?.code;
+    if (code !== '3D000') throw err;
+    let dbName = '';
+    let adminUrl = '';
+    try {
+      const u = new URL(url);
+      dbName = decodeURIComponent(u.pathname.replace(/^\//, ''));
+      u.pathname = '/postgres';
+      adminUrl = u.toString();
+    } catch {
+      throw err;
+    }
+    if (!dbName) throw err;
+    console.log(`→ Database "${dbName}" does not exist — creating it…`);
+    const admin = new pg.Client({ connectionString: adminUrl });
+    await admin.connect();
+    try {
+      await admin.query(`CREATE DATABASE ${quoteIdent(dbName)}`);
+    } catch (createErr: any) {
+      // 42P04 = duplicate_database (race with another process) — safe to ignore
+      if (createErr?.code !== '42P04') throw createErr;
+    } finally {
+      await admin.end();
+    }
+    const retry = new pg.Client({ connectionString: url });
+    await retry.connect();
+    return retry;
+  }
+}
+
+/** --check: exit 0 when the schema is ready, exit 2 when tables are missing, exit 1 on connection errors. */
+async function checkSchema(url: string): Promise<number> {
+  const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 8000 });
+  try {
+    await client.connect();
+  } catch (err: any) {
+    if (err?.code === '3D000') {
+      console.log('database-missing');
+      return 2;
+    }
+    console.error(`Cannot connect to PostgreSQL: ${err?.message || err}`);
+    return 1;
+  }
+  try {
+    const res = await client.query(
+      `SELECT to_regclass('public.users') IS NOT NULL AS users, to_regclass('public.api_keys') IS NOT NULL AS api_keys,
+              to_regclass('public.emails') IS NOT NULL AS emails, to_regclass('public.jira_issues') IS NOT NULL AS jira_issues`,
+    );
+    const row = res.rows[0];
+    const ready = Boolean(row.users && row.api_keys && row.emails && row.jira_issues);
+    console.log(ready ? 'ready' : 'empty');
+    return ready ? 0 : 2;
+  } finally {
+    await client.end();
+  }
+}
+
 async function main() {
-  const client = new pg.Client({ connectionString });
-  await client.connect();
+  const checkOnly = process.argv.includes('--check');
+  if (checkOnly) {
+    process.exit(await checkSchema(connectionString));
+  }
+  const client = await connectClient(connectionString);
   const db: Q = client;
-  const schema = fs.readFileSync(path.join(process.cwd(), 'src/lib/schema.sql'), 'utf8');
+  const schemaPath = process.env.MOCK_SCHEMA_PATH || path.join(process.cwd(), 'src/lib/schema.sql');
+  const schema = fs.readFileSync(schemaPath, 'utf8');
   console.log('→ Applying schema…');
   await db.query(schema);
 
@@ -755,6 +831,10 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('Seed failed:', err);
+  console.error('Seed failed:', err?.message || err);
+  if (err?.code === 'ECONNREFUSED') {
+    console.error('Hint: PostgreSQL is not reachable. Check DATABASE_URL, or start one with:');
+    console.error('  docker run -d --name mock-mcp-pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=enterprise_mock -p 5432:5432 postgres:16-alpine');
+  }
   process.exit(1);
 });

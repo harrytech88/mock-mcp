@@ -6,6 +6,7 @@
 | **Phiên bản trước** | 1.0.0 — bản phát hành đầu tiên (2026-12-23) |
 | **Nền tảng** | Next.js 16.5 (App Router) · React 19 · TypeScript · PostgreSQL 16 · Node.js ≥ 20 |
 | **Cổng mặc định** | `3050` (UI + REST API + MCP endpoint) |
+| **Phân phối** | Mã nguồn (git) + package PyPI **`mock-mcp`** (`pip install mock-mcp && mock-mcp serve`) — xem mục 7 bên dưới |
 | **Tài liệu MCP** | [`docs/MCP_USAGE.md`](MCP_USAGE.md) |
 | **Tổng quan dự án** | [`README.md`](../README.md) |
 
@@ -102,6 +103,22 @@ Sau khi nâng cấp: cập nhật mọi MCP client/script thêm header `Authoriz
 - Key hợp lệ vẫn có thể truyền tường minh `actor`/`mailbox`/`email` để thao tác thay mặt người khác (phục vụ kịch bản trợ lý điều hành); hệ thống thật thường giới hạn quyền này.
 - Cookie `acme_api_key` (không HttpOnly) là tiện ích cho link tải file ở môi trường mock.
 - Không có rate limit; raw key mẫu được công bố trong tài liệu vì đây là môi trường demo.
+
+## 7. Đóng gói & phát hành PyPI (`pip install mock-mcp`)
+
+Mục tiêu: dự án khác chỉ cần `pip install mock-mcp` và chạy service, **không clone code, không `npm install`, không build**.
+
+- **`python/`** — package PyPI `mock-mcp` (build backend hatchling, CLI chỉ dùng stdlib, không dependency Python):
+  - Bundle sẵn Next.js standalone server (UI + REST API + MCP endpoint), `seed.cjs` (self-contained, đã bundle `pg` + `dotenv`), `schema.sql`, `stdio-bridge.mjs` trong `mock_mcp_suite/_app/`.
+  - Lệnh `mock-mcp` / `mock-mcp serve` (mặc định `127.0.0.1:3050`): tự tạo database nếu chưa có (khi user có quyền `CREATEDB`), tự tạo schema + seed dữ liệu mẫu ở lần chạy đầu, rồi khởi động server Node với `DATABASE_URL`, `NEXT_PUBLIC_APP_URL`, `MCP_DEFAULT_ACTOR`, `PORT`, `HOSTNAME`.
+  - `mock-mcp seed --yes` (reset + seed), `mock-mcp doctor` (kiểm tra Node ≥ 20, bundle, PostgreSQL, schema, cổng), `mock-mcp stdio-bridge --api-key KEY` (cầu nối stdio cho Claude Desktop/Cursor), `mock-mcp version`.
+  - Yêu cầu runtime: Python ≥ 3.9, **Node.js ≥ 20**, PostgreSQL ≥ 14. Wheel ~4.0 MB (bundle ~16 MB sau giải nén).
+- **`packaging/build-python.sh`** (`npm run package:py`): build `NEXT_OUTPUT=standalone next build` (loại `sharp`/`@img` khỏi standalone nhờ `outputFileTracingExcludes` → bundle 66 MB còn ~20 MB), copy static assets/schema/stdio bridge, bundle `scripts/seed.ts` → `seed.cjs` bằng esbuild, gom vào `_app` (materialise symlink `.next/node_modules/<pkg>-<hash>` thành thư mục thật để wheel không bị mất `node_modules/pg`), rồi `python -m build` ra wheel + sdist trong `python/dist/`.
+- **`scripts/seed.ts`**: thêm chế độ `--check` (exit 0 = schema sẵn sàng, 2 = database trống/chưa có, 1 = lỗi kết nối), biến `MOCK_SCHEMA_PATH`, và tự tạo database khi gặp lỗi `3D000` (kết nối vào database `postgres` với cùng credentials để `CREATE DATABASE`).
+- **`next.config.ts`**: `output: 'standalone'` chỉ bật khi `NEXT_OUTPUT=standalone` (build thường vẫn dùng `next start`); `outputFileTracingExcludes` loại `sharp`/`@img`/`@emnapi`.
+- **`.github/workflows/publish-pypi.yml`**: khi push tag `v*` (hoặc chạy tay để build/test) — CI cài Node 22 + Python 3.12, build wheel, `twine check`, cài wheel vào venv sạch, chạy `mock-mcp doctor`, `mock-mcp serve` với PostgreSQL service (kiểm tra auto-seed, UI 200, MCP 401 khi thiếu key, 119 tool với key Full access, `workspace_digest`, `stdio-bridge`, `seed --yes`), rồi publish lên PyPI qua **Trusted Publishing (OIDC)**; cần cấu hình trusted publisher một lần trên PyPI (hoặc dùng secret `PYPI_API_TOKEN`).
+- **Kiểm thử đã thực hiện cục bộ:** `twine check` PASSED cho cả wheel và sdist; cài wheel trong venv Python 3.10 sạch → `mock-mcp doctor` OK; `mock-mcp serve --port 3061 --database-url …/pkgtest_auto` tự tạo database + seed + phục vụ (UI 200, MCP 401/119 tool/60 tool, REST 4 project, 401 khi thiếu key); `mock-mcp stdio-bridge` hoạt động có/không có key (`-32001`); `mock-mcp seed --yes` reset dữ liệu thành công.
+- **Trạng thái phát hành:** tên `mock-mcp` còn trống trên PyPI; **chưa upload** vì môi trường phát triển không có thông tin xác thực PyPI. Chủ dự án chỉ cần cấu hình trusted publisher (khuyến nghị) hoặc chạy `twine upload python/dist/*` với token PyPI.
 
 ---
 
