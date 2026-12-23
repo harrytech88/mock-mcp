@@ -23,7 +23,7 @@ Bộ mock các hệ thống enterprise phổ biến (Mail/Outlook, Jira, SharePo
 | Xác thực | Bearer API key bắt buộc cho REST + MCP · 5 key mẫu trong seed · quản lý tại `/api-keys` |
 | Cơ sở dữ liệu | **SQLite mặc định** (`~/.mock-mcp/mock-mcp.db`, zero-config) · **PostgreSQL tùy chọn** (`DATABASE_URL`) — 36 bảng, cùng schema logic · seed sạch bằng `npm run db:reset` |
 | UI đang chạy | http://localhost:3050 (bản production build) |
-| Phân phối | **PyPI [`mock-mcp`](https://pypi.org/project/mock-mcp/)** — 1.1.1 (wheel ~4 MB, đóng gói sẵn Next.js standalone + CLI Python) — `pip install mock-mcp && mock-mcp serve`; tự động hoá bởi `.github/workflows/publish-pypi.yml` (test cả SQLite & PostgreSQL trước khi publish) |
+| Phân phối | **Đã publish lên PyPI: [`mock-mcp` 1.1.1](https://pypi.org/project/mock-mcp/)** (wheel ~4 MB, đóng gói sẵn Next.js standalone + CLI Python) — `pip install mock-mcp && mock-mcp serve`; tự động hoá bởi `.github/workflows/publish-pypi.yml` (CI test matrix SQLite + PostgreSQL trước khi publish) |
 
 **Thay đổi gần nhất**
 
@@ -284,7 +284,7 @@ Quy trình build gồm 5 bước trong `packaging/build-python.sh`: (1) `NEXT_OU
 
 **Tự động hoá:** workflow [`.github/workflows/publish-pypi.yml`](.github/workflows/publish-pypi.yml) — khi push tag `v*` (ví dụ `v1.1.1`), CI build wheel, cài thử vào venv sạch và chạy **matrix 2 database**: (1) **SQLite mặc định** — không đặt `DATABASE_URL`, kiểm tra file `~/.mock-mcp/mock-mcp.db` được tạo + seed; (2) **PostgreSQL** — dùng service container + `DATABASE_URL`. Cả hai leg đều kiểm tra `mock-mcp doctor`, auto-seed, UI 200, MCP 401 khi thiếu key, 119 tool với key Full access, `workspace_digest`, `jira_create_issue`, `stdio-bridge`, `seed --yes`; sau đó publish lên PyPI qua **Trusted Publishing (OIDC)**. Cần cấu hình một lần trên PyPI: trusted publisher `harrytech88 / mock-mcp / publish-pypi.yml / environment pypi` (hoặc thay bằng secret `PYPI_API_TOKEN`).
 
-> Trạng thái: `mock-mcp 1.1.0` đã phát hành (tag `v1.1.0`); **phiên bản 1.1.1 (SQLite mặc định)** được phát hành qua tag `v1.1.1` — xem [`docs/RELEASE_NOTES.md`](docs/RELEASE_NOTES.md) để biết run ID và kết quả kiểm chứng `pip install mock-mcp==1.1.1`.
+> Trạng thái: **đã phát hành `mock-mcp 1.1.1` (SQLite mặc định)** lên PyPI qua tag `v1.1.1` → GitHub Actions run [`51271303927`](https://github.com/harrytech88/mock-mcp/actions/runs/51271303927) (`success`: build + test wheel trên cả SQLite lẫn PostgreSQL + Trusted Publishing OIDC). Đã cài thử `pip install mock-mcp==1.1.1` từ PyPI trong venv sạch: `mock-mcp serve` (không cần `DATABASE_URL`) tự tạo SQLite `~/.mock-mcp/mock-mcp.db` + seed + phục vụ UI 200 / MCP 401 khi thiếu key / 119 tool với key Full access / `itsm_summary.slaBreachedCount`.
 
 ## 7. Cấu trúc thư mục
 

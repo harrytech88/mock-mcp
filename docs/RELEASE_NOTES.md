@@ -57,7 +57,7 @@ DATABASE_URL=postgresql://user:pass@host:5432/enterprise_mock mock-mcp serve
 | Kiểm thử tương tác UI (Chrome headless) trên SQLite | **51/51 thao tác pass**, 0 lỗi console (đăng nhập, mail, Jira, SharePoint, Calendar, Slack, Confluence, ServiceNow, Workday, Salesforce, Okta, API Keys, MCP playground) |
 | `itsm_summary` / `tenureYears` / excerpt / snippet / lọc label (`json_each`) | Kiểm tra thủ công trên SQLite: kết quả khớp PostgreSQL |
 | Đóng gói PyPI | `mock_mcp-1.1.1-py3-none-any.whl` (~4.1 MB) + sdist, `twine check` PASSED; cài venv Python 3.10 sạch: `mock-mcp serve` (không `DATABASE_URL`) tự tạo SQLite + seed + UI 200 + MCP 401/119 tool/60 tool + `jira_create_issue` (OPS-152) + lọc label + `stdio-bridge` + `seed --yes`; `mock-mcp serve --database-url postgresql://…` tự tạo DB + seed + UI 200 + `itsm_summary`; `mock-mcp doctor` báo đúng trạng thái; Node giả lập v20.11 bị chặn ở chế độ SQLite với gợi ý dùng PostgreSQL |
-| Phát hành PyPI | Tag `v1.1.1` → GitHub Actions + Trusted Publishing (xem trạng thái cập nhật bên dưới) |
+| Phát hành PyPI | **Đã publish `mock-mcp 1.1.1`** (https://pypi.org/project/mock-mcp/) ngày 2026-12-23 qua tag `v1.1.1` → GitHub Actions run [`51271303927`](https://github.com/harrytech88/mock-mcp/actions/runs/51271303927): job *Build wheel + test (sqlite)* ✅, *Build wheel + test (postgres)* ✅, *Publish to PyPI* ✅ (Trusted Publishing OIDC). Đã xác minh lại bằng `pip install mock-mcp==1.1.1` từ PyPI trong venv sạch: `mock-mcp serve` (không `DATABASE_URL`) tự tạo `~/.mock-mcp/mock-mcp.db` + seed, UI 200, MCP 401 khi thiếu key, 119 tool với key Full access, `itsm_summary` trả `slaBreachedCount: 4`. Wheel 4.01 MB + sdist 3.09 MB. |
 
 ---
 
