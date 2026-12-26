@@ -14,7 +14,7 @@ Bộ mock các hệ thống enterprise phổ biến (Mail/Outlook, Jira, SharePo
 
 | Hạng mục | Trạng thái |
 |---|---|
-| Phiên bản | **v1.2.0** (2026-12-26) — thêm Training, Room Booking, Competency (chưa publish PyPI; bản PyPI mới nhất là 1.1.1) |
+| Phiên bản | **v1.2.0** (2026-12-26) — thêm Training, Room Booking, Competency · **đã publish PyPI** |
 | Build | `npm run build` pass — 17 trang UI + 18 route API (Next.js 16.5) |
 | TypeScript | `npm run typecheck` pass (strict) |
 | Smoke test HTTP end-to-end | `npm run smoke` — **301/301 checks pass** trên **cả SQLite (mặc định) và PostgreSQL** |
@@ -23,7 +23,7 @@ Bộ mock các hệ thống enterprise phổ biến (Mail/Outlook, Jira, SharePo
 | Xác thực | Bearer API key bắt buộc cho REST + MCP · 16 system scopes (`…, training, rooms, competency`) · 5 key mẫu trong seed · quản lý tại `/api-keys` |
 | Cơ sở dữ liệu | **SQLite mặc định** (`~/.mock-mcp/mock-mcp.db`, zero-config) · **PostgreSQL tùy chọn** (`DATABASE_URL`) — 47 bảng, cùng schema logic · seed sạch bằng `npm run db:reset` |
 | UI đang chạy | http://localhost:3050 (bản production build) |
-| Phân phối | Mã nguồn git (v1.2.0) · **PyPI đã publish [`mock-mcp` 1.1.1](https://pypi.org/project/mock-mcp/)** — `pip install mock-mcp && mock-mcp serve`; v1.2.0 đóng gói & kiểm thử cục bộ bằng `npm run package:py`, publish qua tag `v*` bởi `.github/workflows/publish-pypi.yml` (CI test matrix SQLite + PostgreSQL) |
+| Phân phối | **Đã publish lên PyPI: [`mock-mcp` 1.2.0](https://pypi.org/project/mock-mcp/)** (wheel ~4.3 MB, đóng gói sẵn Next.js standalone + CLI Python) — `pip install mock-mcp && mock-mcp serve`; tự động hoá bởi `.github/workflows/publish-pypi.yml` (CI test matrix SQLite + PostgreSQL trước khi publish) |
 
 **Thay đổi gần nhất**
 
@@ -288,7 +288,7 @@ Quy trình build gồm 5 bước trong `packaging/build-python.sh`: (1) `NEXT_OU
 
 **Tự động hoá:** workflow [`.github/workflows/publish-pypi.yml`](.github/workflows/publish-pypi.yml) — khi push tag `v*` (ví dụ `v1.2.0`), CI build wheel, cài thử vào venv sạch và chạy **matrix 2 database**: (1) **SQLite mặc định** — không đặt `DATABASE_URL`, kiểm tra file `~/.mock-mcp/mock-mcp.db` được tạo + seed; (2) **PostgreSQL** — dùng service container + `DATABASE_URL`. Cả hai leg đều kiểm tra `mock-mcp doctor`, auto-seed, UI 200, MCP 401 khi thiếu key, 166 tool với key Full access, `workspace_digest`, `jira_create_issue`, `stdio-bridge`, `seed --yes`; sau đó publish lên PyPI qua **Trusted Publishing (OIDC)**. Cần cấu hình một lần trên PyPI: trusted publisher `harrytech88 / mock-mcp / publish-pypi.yml / environment pypi` (hoặc thay bằng secret `PYPI_API_TOKEN`).
 
-> Trạng thái: **v1.2.0 đã được build và kiểm thử cục bộ** (wheel + sdist `mock_mcp-1.2.0`, cài venv sạch, smoke SQLite + PostgreSQL 301/301; chưa publish). Bản PyPI mới nhất hiện tại vẫn là **`mock-mcp 1.1.1`** (tag `v1.1.1` → GitHub Actions run [`51271303927`](https://github.com/harrytech88/mock-mcp/actions/runs/51271303927), 119 tool ở thời điểm đó). Khi muốn phát hành 1.2.0: `git tag v1.2.0 && git push origin v1.2.0` — workflow sẽ build/test wheel (166 tool) và publish lên PyPI.
+> Trạng thái: **đã phát hành `mock-mcp 1.2.0` lên PyPI** ngày 2026-12-26 qua tag `v1.2.0` → GitHub Actions run [`51910776577`](https://github.com/harrytech88/mock-mcp/actions/runs/51910776577) (`success`: *Build wheel + test (sqlite)* ✅, *Build wheel + test (postgres)* ✅, *Publish to PyPI* ✅ — Trusted Publishing OIDC). Đã xác minh lại bằng `pip install mock-mcp==1.2.0` từ PyPI trong venv sạch: `mock-mcp serve` tự tạo SQLite `~/.mock-mcp/mock-mcp.db` + seed, UI 200, MCP 401 khi thiếu key, **166 tool** với key Full access (24 Training + 11 Rooms + 12 Competency), **80 tool** chỉ đọc với key Read-only, dữ liệu seed mới (8 khoá học/8 lớp, 13 competency/11 assessment, Marina 08:30–11:00 = 5 block).
 
 ## 7. Cấu trúc thư mục
 
@@ -405,7 +405,7 @@ Dữ liệu seed giống nhau ở cả SQLite và PostgreSQL; file SQLite mặc 
 - `npm run smoke` — **301 checks**, chạy pass trên **cả hai backend**: **SQLite (mặc định, không cần cấu hình)** và **PostgreSQL** (`DATABASE_URL=postgresql://…`). Bộ kiểm tra bao gồm: xác thực & phân quyền (401/403, cookie, X-API-Key, key revoked/expired, lọc tools theo scope, default actor = key owner), giao thức MCP (initialize, ping, tools/list, tools/call, batch, lỗi JSON-RPC), toàn bộ luồng mutation của 16 nhóm tool (gồm nghiệp vụ Training, Room Booking, Competency: final exam mặc định, chống xoá final exam, validate vai trò trainer, audience, ghi điểm/retake/certificate, lưới 30 phút, giờ mở cửa, trùng lịch, sức chứa, huỷ mở slot, workflow đánh giá năng lực, gợi ý khoá học), quản lý API key (tạo → dùng → thu hồi), 33 REST endpoint, 16 UI route, stdio bridge (có và không có key).
 - **SQLite mặc định:** seed + `npm run smoke` 301/301 + kiểm thử UI Chrome headless 33/33 (không lỗi console) trên file `~/.mock-mcp/mock-mcp.db` — bao gồm tạo/xoá exam & khoá học, xem lớp/bảng điểm/transcript, đặt & huỷ phòng, tạo/xoá phòng, chạy trọn workflow self → manager → finalize và xem hồ sơ năng lực; các truy vấn đặc thù dialect (lọc label `json_each`, `tenureYears`, excerpt/snippet, `itsm_summary.avgResolutionHours`) đã kiểm tra thủ công.
 - **PostgreSQL (regression):** `DATABASE_URL=postgresql://… npm run db:reset && npm run smoke` — 301/301 pass, xác nhận không hồi quy (đã sửa lỗi so sánh `finalizedAt` kiểu Date trên PostgreSQL trong `competency.employeeProfile`).
-- **Đóng gói PyPI:** `npm run package:py` tạo `mock_mcp-1.2.0-py3-none-any.whl` + sdist, `twine check`; cài wheel trong venv sạch và kiểm thử: `mock-mcp doctor`; `mock-mcp serve` (không đặt `DATABASE_URL`) tự tạo SQLite `~/.mock-mcp/mock-mcp.db` + seed + phục vụ UI/MCP (401 khi thiếu key, 166 tool với key Full access, 80 tool với key Read-only); `mock-mcp serve --database-url postgresql://…`; `mock-mcp stdio-bridge`; `mock-mcp seed --yes`.
+- **Đóng gói PyPI:** `npm run package:py` tạo `mock_mcp-1.2.0-py3-none-any.whl` (~4.3 MB) + sdist, `twine check` PASSED; cài wheel trong venv sạch và kiểm thử: `mock-mcp doctor`; `mock-mcp serve` (không đặt `DATABASE_URL`) tự tạo SQLite `~/.mock-mcp/mock-mcp.db` + seed + phục vụ UI/MCP (401 khi thiếu key, 166 tool với key Full access, 80 tool với key Read-only); `mock-mcp serve --database-url postgresql://…`; `mock-mcp stdio-bridge`; `mock-mcp seed --yes`.
 - Kiểm tra UI bằng Chrome headless (33 tương tác thực trên các hệ thống mới + dashboard): đăng nhập demo key, dashboard cards/footer, Training (danh sách khoá, drawer exams CRUD, lớp + Master Trainer/Trainer Officer, bảng điểm, transcript, tạo/xoá khoá), Room Booking (board 30 phút, tạo/huỷ booking, chi tiết + participants, tạo/xoá phòng), Competency (framework, assessments, drawer gaps + gợi ý khoá học, chạy workflow self → manager → finalize, hồ sơ nhân viên) — không có lỗi console.
 
 ## 13. Git & repository

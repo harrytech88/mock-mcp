@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Phiên bản mới nhất** | **1.2.0** — Training management + Meeting room booking + Employee competency assessment (2026-12-26, chưa publish PyPI) |
+| **Phiên bản mới nhất** | **1.2.0** — Training management + Meeting room booking + Employee competency assessment (đã publish PyPI 2026-12-26) |
 | **Phiên bản trước** | 1.1.1 — SQLite mặc định (đã publish PyPI) · 1.1.0 — xác thực Bearer API key · 1.0.0 — bản phát hành đầu tiên |
 | **Nền tảng** | Next.js 16.5 (App Router) · React 19 · TypeScript · Node.js ≥ 22.13 (SQLite mặc định) / ≥ 20 (PostgreSQL) |
 | **Lưu trữ** | **SQLite mặc định** (`~/.mock-mcp/mock-mcp.db`, `node:sqlite`) · **PostgreSQL tùy chọn** (`DATABASE_URL=postgresql://…`) |
@@ -81,8 +81,8 @@
 | `npm run smoke` trên **PostgreSQL** (`DATABASE_URL=postgresql://…`) | **301/301 checks pass** (đã xử lý khác biệt kiểu `Date` của `finalizedAt` khi sort assessment mới nhất) |
 | Kiểm thử tương tác UI (Chrome headless) trên SQLite | **33/33 thao tác pass**, 0 lỗi console: dashboard + sidebar, Training (exam CRUD, lớp, transcript, tạo/xoá khoá), Rooms (board, booking + participants, huỷ, tạo/xoá phòng), Competency (workflow self → manager → finalize, hồ sơ, gợi ý khoá học) |
 | Seed | 23 users, 8 khoá học, 19 exam, 8 lớp, 19 enrollment, 41 kết quả, 13 competency, 11 assessment, 9 phòng, 21 booking |
-| Đóng gói PyPI | `npm run package:py` tạo `mock_mcp-1.2.0-py3-none-any.whl` + sdist, `twine check` PASSED; cài wheel trong venv sạch kiểm tra `mock-mcp doctor`, `serve` (SQLite mặc định + PostgreSQL), 166 tool / 80 tool read-only, `stdio-bridge`, `seed --yes` |
-| Phát hành PyPI | **Chưa publish 1.2.0** (bản PyPI mới nhất vẫn là 1.1.1). Khi cần phát hành: `git tag v1.2.0 && git push origin v1.2.0` — workflow `.github/workflows/publish-pypi.yml` đã cập nhật kiểm tra 166 tool |
+| Đóng gói PyPI | `npm run package:py` tạo `mock_mcp-1.2.0-py3-none-any.whl` (~4.3 MB) + sdist, `twine check` PASSED; cài wheel trong venv sạch kiểm tra `mock-mcp doctor`, `serve` (SQLite mặc định + PostgreSQL), 166 tool / 80 tool read-only, `stdio-bridge`, `seed --yes` |
+| Phát hành PyPI | **Đã publish `mock-mcp 1.2.0`** (https://pypi.org/project/mock-mcp/) ngày 2026-12-26 qua tag `v1.2.0` → GitHub Actions run [`51910776577`](https://github.com/harrytech88/mock-mcp/actions/runs/51910776577): *Build wheel + test (sqlite)* ✅, *Build wheel + test (postgres)* ✅, *Publish to PyPI* ✅ (Trusted Publishing OIDC). Đã xác minh lại bằng `pip install mock-mcp==1.2.0` từ PyPI trong venv sạch: `mock-mcp version` → 1.2.0, `mock-mcp serve` tự tạo SQLite + seed, UI 200, MCP 401 khi thiếu key, 166 tool với key Full access (24 Training / 11 Rooms / 12 Competency), 80 tool với key Read-only, seed mới trả đúng 8 khoá học/8 lớp, 13 competency/11 assessment, Marina 08:30–11:00 = 5 slot. |
 
 ```bash
 # Nâng cấp từ 1.1.x
