@@ -176,18 +176,26 @@ async function main() {
     ['tom.becker@acme.com', 'Tom Becker', 'Finance Analyst', 'Finance', 'Frankfurt', 'robert.liu@acme.com', 'ACME-0013', '+49-69-5550-0113', '2022-03-14', '#229954'],
     ['emily.zhang@acme.com', 'Emily Zhang', 'Senior Backend Engineer', 'Engineering', 'Singapore', 'marcus.johnson@acme.com', 'ACME-0014', '+65-6555-0114', '2023-01-09', '#5dade2'],
     ['diego.morales@acme.com', 'Diego Morales', 'Site Reliability Engineer', 'Engineering', 'Mexico City', 'marcus.johnson@acme.com', 'ACME-0015', '+52-55-5550-0115', '2023-06-19', '#e67e22'],
+    ['lucas.meyer@acme.com', 'Lucas Meyer', 'Fresher Software Engineer', 'Engineering', 'Berlin', 'marcus.johnson@acme.com', 'ACME-0016', '+49-30-5550-0116', '2026-11-02', '#2980b9'],
+    ['aisha.khan@acme.com', 'Aisha Khan', 'Fresher Data Analyst', 'Data & Analytics', 'London', 'priya.sharma@acme.com', 'ACME-0017', '+44-20-5550-0117', '2026-11-02', '#8e44ad'],
+    ['minh.tran@acme.com', 'Minh Tran', 'Fresher QA Engineer', 'Engineering', 'Singapore', 'marcus.johnson@acme.com', 'ACME-0018', '+65-6555-0118', '2026-11-02', '#16a085'],
+    ['olivia.brown@acme.com', 'Olivia Brown', 'Fresher Business Analyst', 'Product', 'Toronto', 'sarah.kim@acme.com', 'ACME-0019', '+1-416-555-0119', '2026-12-01', '#d35400'],
+    ['ethan.wright@acme.com', 'Ethan Wright', 'Fresher Software Engineer', 'Engineering', 'Austin', 'marcus.johnson@acme.com', 'ACME-0020', '+1-512-555-0120', '2027-01-04', '#c0392b'],
+    ['noah.williams@acme.com', 'Noah Williams', 'OJT Trainee — Platform Operations', 'Engineering', 'Austin', 'marcus.johnson@acme.com', 'ACME-0021', '+1-512-555-0121', '2026-11-16', '#7f8c8d'],
+    ['yuki.tanaka@acme.com', 'Yuki Tanaka', 'OJT Trainee — Sales Operations', 'Sales', 'Tokyo', 'james.wilson@acme.com', 'ACME-0022', '+81-3-5550-0122', '2026-12-01', '#af7ac5'],
+    ['grace.liu@acme.com', 'Grace Liu', 'OJT Trainee — IT Support', 'IT', 'Singapore', 'david.okafor@acme.com', 'ACME-0023', '+65-6555-0123', '2026-12-14', '#1abc9c'],
   ] as const;
   for (const u of users) {
     await db.query(
       `INSERT INTO users (email, name, job_title, department, location, manager_email, employee_id, phone, hire_date, avatar_color, timezone)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-      [...u, u[4] === 'New York' || u[4] === 'Toronto' ? 'America/New_York' : u[4] === 'San Francisco' ? 'America/Los_Angeles' : u[4] === 'Austin' ? 'America/Chicago' : u[4] === 'London' || u[4] === 'Berlin' || u[4] === 'Milan' || u[4] === 'Frankfurt' ? 'Europe/Berlin' : 'Asia/Singapore'],
+      [...u, u[4] === 'New York' || u[4] === 'Toronto' ? 'America/New_York' : u[4] === 'San Francisco' ? 'America/Los_Angeles' : u[4] === 'Austin' ? 'America/Chicago' : u[4] === 'London' || u[4] === 'Berlin' || u[4] === 'Milan' || u[4] === 'Frankfurt' ? 'Europe/Berlin' : u[4] === 'Tokyo' ? 'Asia/Tokyo' : 'Asia/Singapore'],
     );
   }
   // ───────────────────────────── API keys (bearer auth) ─────────────────────────────
   console.log('→ Seeding API keys…');
   const sha256 = (v: string) => createHash('sha256').update(v, 'utf8').digest('hex');
-  const readScopes = ['workspace', 'directory', 'mail', 'jira', 'sharepoint', 'calendar', 'teams', 'chat', 'docs', 'itsm', 'people', 'crm', 'identity'].map((s) => `${s}:read`);
+  const readScopes = ['workspace', 'directory', 'mail', 'jira', 'sharepoint', 'calendar', 'teams', 'chat', 'docs', 'itsm', 'people', 'crm', 'identity', 'training', 'rooms', 'competency'].map((s) => `${s}:read`);
   const apiKeyDefs: [string, string, string, string, string[], string, number, Date, Date, Date | null, Date | null][] = [
     ['Full access — demo (Alex Chen)', 'Seed key with full access to every system and API-key management.', 'acme_live_fa_7Hq2Lm9Xr4Tz8Kp3Wv6Nc1Bd5Gs0Jy', 'alex.chen@acme.com', ['*'], 'active', 42, ago({ d: 30 }), ago({ h: 1 }), null, null],
     ['Read-only analyst — demo (Priya Sharma)', 'Can read every system but cannot mutate anything.', 'acme_live_ro_3Bn8Vc2Mx6Qa1Zs9Lp4Tf7Hd0Kr5Wu', 'priya.sharma@acme.com', readScopes, 'active', 17, ago({ d: 21 }), ago({ h: 3 }), null, null],
@@ -862,6 +870,476 @@ async function main() {
     await db.query(`INSERT INTO idn_events (event_type, actor_email, target, outcome, ip, created_at) VALUES ($1,$2,$3,$4,$5,$6)`, [e[0], e[1], e[2], e[3], `10.${Math.floor(Math.random() * 200) + 10}.${Math.floor(Math.random() * 200) + 10}.${Math.floor(Math.random() * 200) + 10}`, e[4]]);
   }
 
+  // ───────────────────────────── Training (LMS) ─────────────────────────────
+  console.log('→ Seeding training…');
+  const trainerDefs: [string, string, string, number, string][] = [
+    ['priya.sharma@acme.com', 'master_trainer', 'Engineering Leadership & Cloud Architecture', 12, 'VP of Engineering. Leads the Fresher Software Engineering bootcamp and the cloud architecture curriculum.'],
+    ['marcus.johnson@acme.com', 'master_trainer', 'Platform Engineering & SRE', 9, 'Engineering Manager, Platform. Designs OJT rotations for SRE and platform engineers.'],
+    ['lena.petrov@acme.com', 'master_trainer', 'Security, Risk & Compliance', 7, 'Security Engineer. Owns the annual information security & compliance curriculum.'],
+    ['james.wilson@acme.com', 'master_trainer', 'Enterprise Sales & Negotiation', 11, 'Director of Sales. Coaches consultative selling and account planning.'],
+    ['hannah.lee@acme.com', 'master_trainer', 'Professional Skills & Agile Ways of Working', 6, 'HR Business Partner and certified agile coach.'],
+    ['david.okafor@acme.com', 'master_trainer', 'IT Service Management', 8, 'IT Support Manager. Runs the IT service desk OJT program.'],
+    ['emily.zhang@acme.com', 'trainer_officer', 'Engineering Programs Coordination', 4, 'Senior Backend Engineer and trainer officer for engineering cohorts.'],
+    ['sarah.kim@acme.com', 'trainer_officer', 'Product & Business Programs', 5, 'Product Manager coordinating product and business curricula.'],
+    ['nina.patel@acme.com', 'trainer_officer', 'Customer & Sales Enablement', 4, 'Customer Success Manager coordinating sales and customer success programs.'],
+  ];
+  for (const t of trainerDefs) {
+    await db.query(`INSERT INTO trn_trainers (email, trainer_role, specialization, years_experience, bio) VALUES ($1,$2,$3,$4,$5)`, t);
+  }
+
+  const courseExams: Record<string, { id: number; pass: number; max: number; title: string }[]> = {};
+  async function seedCourse(c: { code: string; title: string; description: string; audience: string; category: string; hours: number; status?: string; by: string; createdAt: Date; exams: { title: string; kind: string; weight: number; pass: number; max?: number; duration?: number; instructions?: string }[] }) {
+    const r = await db.query(
+      `INSERT INTO trn_courses (code, title, description, audience, category, duration_hours, status, created_by, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING id`,
+      [c.code, c.title, c.description, c.audience, c.category, c.hours, c.status || 'active', c.by, c.createdAt],
+    );
+    const id = r.rows[0].id as number;
+    courseExams[c.code] = [];
+    let seq = 0;
+    for (const e of c.exams) {
+      seq++;
+      const er = await db.query(
+        `INSERT INTO trn_exams (course_id, title, kind, sequence_no, weight, max_score, pass_score, duration_minutes, instructions, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10) RETURNING id`,
+        [id, e.title, e.kind, seq, e.weight, e.max ?? 100, e.pass, e.duration ?? 60, e.instructions || '', c.createdAt],
+      );
+      courseExams[c.code].push({ id: er.rows[0].id, pass: e.pass, max: e.max ?? 100, title: e.title });
+    }
+  }
+
+  const classInfo: Record<string, { id: number; courseCode: string }> = {};
+  async function seedClass(k: { code: string; name: string; course: string; status: string; start: string; end: string; mode: string; location: string; maxSeats: number; master: string; officer: string; by: string }) {
+    const r = await db.query(
+      `INSERT INTO trn_classes (code, name, course_id, status, start_date, end_date, mode, location, max_seats, master_trainer_email, trainer_officer_email, created_by)
+       VALUES ($1,$2,(SELECT id FROM trn_courses WHERE code = $3),$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+      [k.code, k.name, k.course, k.status, k.start, k.end, k.mode, k.location, k.maxSeats, k.master, k.officer, k.by],
+    );
+    classInfo[k.code] = { id: r.rows[0].id, courseCode: k.course };
+  }
+  const enrollments: { id: number; classCode: string; email: string; courseCode: string }[] = [];
+  async function seedEnroll(classCode: string, email: string, traineeType: string, at: Date) {
+    const info = classInfo[classCode];
+    const r = await db.query(
+      `INSERT INTO trn_enrollments (class_id, trainee_email, trainee_type, status, enrolled_at) VALUES ($1,$2,$3,'enrolled',$4) RETURNING id`,
+      [info.id, email, traineeType, at],
+    );
+    enrollments.push({ id: r.rows[0].id, classCode, email, courseCode: info.courseCode });
+  }
+  async function seedResult(classCode: string, email: string, examIndex: number, attemptNo: number, score: number | null, by: string, at: Date, note = '') {
+    const info = classInfo[classCode];
+    const exam = courseExams[info.courseCode][examIndex];
+    const result = score === null ? 'absent' : score >= exam.pass ? 'passed' : 'failed';
+    await db.query(
+      `INSERT INTO trn_exam_results (exam_id, class_id, trainee_email, attempt_no, score, result, graded_by, note, recorded_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [exam.id, info.id, email, attemptNo, score, result, by, note, at],
+    );
+  }
+
+  await seedCourse({
+    code: 'FR-101', title: 'Fresher Bootcamp — Software Engineering Foundations', audience: 'fresher', category: 'Engineering', hours: 80, by: 'priya.sharma@acme.com', createdAt: ago({ d: 90 }),
+    description: 'Intensive 8-week bootcamp for new graduates: programming fundamentals, data structures, building and testing REST APIs, and professional engineering practices.',
+    exams: [
+      { title: 'Module 1 Quiz — Programming Fundamentals', kind: 'quiz', weight: 15, pass: 60, duration: 30, instructions: 'Covers variables, control flow, functions, collections and complexity basics.' },
+      { title: 'Midterm — Data Structures & Algorithms', kind: 'midterm', weight: 25, pass: 60, duration: 90, instructions: 'Problem solving with arrays, maps, trees, and big-O analysis.' },
+      { title: 'Practical — Build a REST API', kind: 'practical', weight: 25, pass: 70, duration: 120, instructions: 'Implement a small REST service with validation, tests and error handling in the sandbox.' },
+      { title: 'Final Exam — Software Engineering Foundations', kind: 'final', weight: 35, pass: 70, duration: 90, instructions: 'Comprehensive exam covering all modules. Passing the final exam is required to graduate from the bootcamp.' },
+    ],
+  });
+  await seedCourse({
+    code: 'FR-102', title: 'Fresher Bootcamp — Communication & Agile Ways of Working', audience: 'fresher', category: 'Professional Skills', hours: 24, by: 'hannah.lee@acme.com', createdAt: ago({ d: 85 }),
+    description: 'Communication, feedback, teamwork and agile delivery practices for new graduates joining cross-functional teams.',
+    exams: [
+      { title: 'Agile Mindset Quiz', kind: 'quiz', weight: 30, pass: 60, duration: 30, instructions: 'Scrum roles, ceremonies, estimation and feedback loops.' },
+      { title: 'Final Assessment — Agile & Communication', kind: 'final', weight: 70, pass: 70, duration: 60, instructions: 'Scenario-based final assessment: communication, stakeholder updates and agile decision making.' },
+    ],
+  });
+  await seedCourse({
+    code: 'FR-103', title: 'Fresher Bootcamp — Data Analytics Foundations', audience: 'fresher', category: 'Data', hours: 40, status: 'draft', by: 'priya.sharma@acme.com', createdAt: ago({ d: 6 }),
+    description: 'Draft curriculum: SQL, spreadsheets, data visualisation and storytelling with data for fresher analysts. Pilot cohort planned for Q1 2027.',
+    exams: [
+      { title: 'Final Exam — Data Analytics Foundations', kind: 'final', weight: 100, pass: 70, duration: 75, instructions: 'SQL queries, data modelling basics and interpreting dashboards.' },
+    ],
+  });
+  await seedCourse({
+    code: 'OJT-201', title: 'OJT Program — Platform Operations (On-the-Job Training)', audience: 'ojt', category: 'Engineering', hours: 160, by: 'marcus.johnson@acme.com', createdAt: ago({ d: 75 }),
+    description: '12-week on-the-job training for platform operations trainees: embed with the Platform team, own small production tasks and be assessed at checkpoints and at the end of the rotation.',
+    exams: [
+      { title: 'Onboarding Checkpoint Quiz', kind: 'quiz', weight: 10, pass: 60, duration: 30, instructions: 'Architecture overview, tooling, access and safety basics.' },
+      { title: 'Mid-rotation Review', kind: 'midterm', weight: 30, pass: 65, duration: 60, instructions: 'Supervisor review of delivered tasks and demonstrated ownership.' },
+      { title: 'Final Assessment — Production Readiness', kind: 'final', weight: 60, pass: 75, duration: 120, instructions: 'Final readiness assessment: incident response, runbooks, monitoring and change management.' },
+    ],
+  });
+  await seedCourse({
+    code: 'OJT-202', title: 'OJT Program — IT Support & Service Desk', audience: 'ojt', category: 'IT', hours: 120, by: 'david.okafor@acme.com', createdAt: ago({ d: 70 }),
+    description: '10-week on-the-job training on the IT service desk: ticketing, SLAs, endpoint troubleshooting and customer communication.',
+    exams: [
+      { title: 'Ticketing & SLA Quiz', kind: 'quiz', weight: 20, pass: 60, duration: 30, instructions: 'Priority matrix, SLA targets and escalation paths.' },
+      { title: 'Final Practical — Incident Handling', kind: 'final', weight: 80, pass: 70, duration: 90, instructions: 'Live simulation: triage, resolve and document a multi-user incident.' },
+    ],
+  });
+  await seedCourse({
+    code: 'EMP-301', title: 'Information Security & Compliance Essentials (Annual)', audience: 'employee', category: 'Security', hours: 8, by: 'lena.petrov@acme.com', createdAt: ago({ d: 120 }),
+    description: 'Mandatory annual security awareness training for all full-time employees: phishing, data handling, access control, incident reporting and SOC 2 obligations.',
+    exams: [
+      { title: 'Security Essentials Quiz', kind: 'quiz', weight: 40, pass: 80, duration: 30, instructions: 'Phishing, passwords/MFA, data classification and clean desk.' },
+      { title: 'Final Exam — Information Security & Compliance', kind: 'final', weight: 60, pass: 80, duration: 45, instructions: 'Comprehensive annual compliance exam. Pass mark 80.' },
+    ],
+  });
+  await seedCourse({
+    code: 'EMP-302', title: 'Cloud Architecture & Reliability for Engineers', audience: 'employee', category: 'Engineering', hours: 40, by: 'priya.sharma@acme.com', createdAt: ago({ d: 100 }),
+    description: 'For full-time engineers: designing multi-region services, reliability targets, observability and cost-aware architecture.',
+    exams: [
+      { title: 'Cloud Fundamentals Quiz', kind: 'quiz', weight: 20, pass: 60, duration: 30, instructions: 'Compute, networking, storage and IAM basics.' },
+      { title: 'Design Review Midterm', kind: 'midterm', weight: 30, pass: 65, duration: 60, instructions: 'Submit and defend a design for a highly available service.' },
+      { title: 'Final Exam — Cloud Architecture & Reliability', kind: 'final', weight: 50, pass: 70, duration: 90, instructions: 'Reliability, failover, observability and cost trade-offs.' },
+    ],
+  });
+  await seedCourse({
+    code: 'EMP-303', title: 'Consultative Selling & Account Planning', audience: 'employee', category: 'Sales', hours: 32, by: 'james.wilson@acme.com', createdAt: ago({ d: 110 }),
+    description: 'For full-time sales and customer success staff: discovery, value framing, multi-threading accounts and negotiation.',
+    exams: [
+      { title: 'Discovery Call Role-play', kind: 'practical', weight: 30, pass: 70, duration: 45, instructions: 'Assessed role-play with a mock buyer.' },
+      { title: 'Final Exam — Consultative Selling', kind: 'final', weight: 70, pass: 70, duration: 60, instructions: 'Account planning, qualification and negotiation scenarios.' },
+    ],
+  });
+
+  await seedClass({ code: 'FR-101-2026-11', name: 'Fresher Bootcamp SE — Cohort 2026-11', course: 'FR-101', status: 'completed', start: daysFromToday(-54), end: daysFromToday(-8), mode: 'hybrid', location: 'Singapore HQ — L12 / Teams', maxSeats: 20, master: 'priya.sharma@acme.com', officer: 'emily.zhang@acme.com', by: 'priya.sharma@acme.com' });
+  await seedClass({ code: 'FR-101-2027-01', name: 'Fresher Bootcamp SE — Cohort 2027-01', course: 'FR-101', status: 'planned', start: daysFromToday(16), end: daysFromToday(62), mode: 'hybrid', location: 'Singapore HQ — L12 / Teams', maxSeats: 20, master: 'priya.sharma@acme.com', officer: 'emily.zhang@acme.com', by: 'priya.sharma@acme.com' });
+  await seedClass({ code: 'FR-102-2026-12', name: 'Fresher Communication & Agile — Cohort 2026-12', course: 'FR-102', status: 'ongoing', start: daysFromToday(-12), end: daysFromToday(20), mode: 'online', location: 'Online (Teams)', maxSeats: 30, master: 'hannah.lee@acme.com', officer: 'nina.patel@acme.com', by: 'hannah.lee@acme.com' });
+  await seedClass({ code: 'OJT-201-2026-11', name: 'OJT Platform Operations — Intake 2026-11', course: 'OJT-201', status: 'ongoing', start: daysFromToday(-40), end: daysFromToday(49), mode: 'onsite', location: 'Austin HQ — Platform team', maxSeats: 10, master: 'marcus.johnson@acme.com', officer: 'emily.zhang@acme.com', by: 'marcus.johnson@acme.com' });
+  await seedClass({ code: 'OJT-202-2026-12', name: 'OJT IT Support — Intake 2026-12', course: 'OJT-202', status: 'ongoing', start: daysFromToday(-10), end: daysFromToday(80), mode: 'onsite', location: 'Singapore HQ — IT Service Desk', maxSeats: 8, master: 'david.okafor@acme.com', officer: 'nina.patel@acme.com', by: 'david.okafor@acme.com' });
+  await seedClass({ code: 'EMP-301-2026-Q4', name: 'Information Security & Compliance — Annual 2026', course: 'EMP-301', status: 'ongoing', start: daysFromToday(-25), end: daysFromToday(5), mode: 'online', location: 'Online (self-paced)', maxSeats: 500, master: 'lena.petrov@acme.com', officer: 'sarah.kim@acme.com', by: 'lena.petrov@acme.com' });
+  await seedClass({ code: 'EMP-302-2026-11', name: 'Cloud Architecture & Reliability — Nov 2026', course: 'EMP-302', status: 'completed', start: daysFromToday(-47), end: daysFromToday(-15), mode: 'online', location: 'Online (Teams)', maxSeats: 15, master: 'priya.sharma@acme.com', officer: 'sarah.kim@acme.com', by: 'priya.sharma@acme.com' });
+  await seedClass({ code: 'EMP-303-2026-10', name: 'Consultative Selling & Account Planning — Oct 2026', course: 'EMP-303', status: 'completed', start: daysFromToday(-82), end: daysFromToday(-50), mode: 'onsite', location: 'New York HQ — Room Hudson', maxSeats: 20, master: 'james.wilson@acme.com', officer: 'nina.patel@acme.com', by: 'james.wilson@acme.com' });
+
+  // enrollments
+  await seedEnroll('FR-101-2026-11', 'lucas.meyer@acme.com', 'fresher', ago({ d: 54 }));
+  await seedEnroll('FR-101-2026-11', 'minh.tran@acme.com', 'fresher', ago({ d: 54 }));
+  await seedEnroll('FR-101-2026-11', 'aisha.khan@acme.com', 'fresher', ago({ d: 54 }));
+  await seedEnroll('FR-101-2027-01', 'ethan.wright@acme.com', 'fresher', ago({ d: 3 }));
+  await seedEnroll('FR-102-2026-12', 'lucas.meyer@acme.com', 'fresher', ago({ d: 12 }));
+  await seedEnroll('FR-102-2026-12', 'aisha.khan@acme.com', 'fresher', ago({ d: 12 }));
+  await seedEnroll('FR-102-2026-12', 'minh.tran@acme.com', 'fresher', ago({ d: 12 }));
+  await seedEnroll('FR-102-2026-12', 'olivia.brown@acme.com', 'fresher', ago({ d: 12 }));
+  await seedEnroll('OJT-201-2026-11', 'noah.williams@acme.com', 'ojt', ago({ d: 40 }));
+  await seedEnroll('OJT-202-2026-12', 'grace.liu@acme.com', 'ojt', ago({ d: 10 }));
+  for (const e of ['alex.chen@acme.com', 'emily.zhang@acme.com', 'diego.morales@acme.com', 'tom.becker@acme.com', 'sofia.rossi@acme.com', 'nina.patel@acme.com']) {
+    await seedEnroll('EMP-301-2026-Q4', e, 'employee', ago({ d: 25 }));
+  }
+  await seedEnroll('EMP-302-2026-11', 'emily.zhang@acme.com', 'employee', ago({ d: 47 }));
+  await seedEnroll('EMP-302-2026-11', 'diego.morales@acme.com', 'employee', ago({ d: 47 }));
+  await seedEnroll('EMP-303-2026-10', 'sofia.rossi@acme.com', 'employee', ago({ d: 82 }));
+
+  // FR-101 cohort 2026-11
+  await seedResult('FR-101-2026-11', 'lucas.meyer@acme.com', 0, 1, 82, 'emily.zhang@acme.com', ago({ d: 46 }), 'Strong fundamentals.');
+  await seedResult('FR-101-2026-11', 'lucas.meyer@acme.com', 1, 1, 76, 'emily.zhang@acme.com', ago({ d: 34 }));
+  await seedResult('FR-101-2026-11', 'lucas.meyer@acme.com', 2, 1, 80, 'emily.zhang@acme.com', ago({ d: 22 }), 'Clean API design, good validation.');
+  await seedResult('FR-101-2026-11', 'lucas.meyer@acme.com', 3, 1, 85, 'priya.sharma@acme.com', ago({ d: 10 }), 'Passed final exam.');
+  await seedResult('FR-101-2026-11', 'minh.tran@acme.com', 0, 1, 88, 'emily.zhang@acme.com', ago({ d: 46 }));
+  await seedResult('FR-101-2026-11', 'minh.tran@acme.com', 1, 1, 71, 'emily.zhang@acme.com', ago({ d: 34 }));
+  await seedResult('FR-101-2026-11', 'minh.tran@acme.com', 2, 1, 58, 'emily.zhang@acme.com', ago({ d: 24 }), 'Missing error handling on edge cases.');
+  await seedResult('FR-101-2026-11', 'minh.tran@acme.com', 2, 2, 76, 'emily.zhang@acme.com', ago({ d: 19 }), 'Retake passed after rework.');
+  await seedResult('FR-101-2026-11', 'minh.tran@acme.com', 3, 1, 79, 'priya.sharma@acme.com', ago({ d: 10 }));
+  await seedResult('FR-101-2026-11', 'aisha.khan@acme.com', 0, 1, 91, 'emily.zhang@acme.com', ago({ d: 46 }));
+  await seedResult('FR-101-2026-11', 'aisha.khan@acme.com', 1, 1, 84, 'emily.zhang@acme.com', ago({ d: 34 }));
+  await seedResult('FR-101-2026-11', 'aisha.khan@acme.com', 2, 1, 88, 'emily.zhang@acme.com', ago({ d: 22 }));
+  await seedResult('FR-101-2026-11', 'aisha.khan@acme.com', 3, 1, 92, 'priya.sharma@acme.com', ago({ d: 10 }), 'Top score of the cohort.');
+  // FR-102 cohort 2026-12
+  await seedResult('FR-102-2026-12', 'lucas.meyer@acme.com', 0, 1, 72, 'nina.patel@acme.com', ago({ d: 6 }));
+  await seedResult('FR-102-2026-12', 'aisha.khan@acme.com', 0, 1, 85, 'nina.patel@acme.com', ago({ d: 6 }));
+  await seedResult('FR-102-2026-12', 'aisha.khan@acme.com', 1, 1, 81, 'hannah.lee@acme.com', ago({ d: 2 }), 'Great stakeholder update exercise.');
+  await seedResult('FR-102-2026-12', 'minh.tran@acme.com', 0, 1, 55, 'nina.patel@acme.com', ago({ d: 6 }), 'Below pass mark (60) — retake required.');
+  await seedResult('FR-102-2026-12', 'olivia.brown@acme.com', 0, 1, 68, 'nina.patel@acme.com', ago({ d: 6 }));
+  await seedResult('FR-102-2026-12', 'olivia.brown@acme.com', 1, 1, null, 'hannah.lee@acme.com', ago({ d: 1 }), 'Absent — to be rescheduled.');
+  // OJT-201
+  await seedResult('OJT-201-2026-11', 'noah.williams@acme.com', 0, 1, 80, 'emily.zhang@acme.com', ago({ d: 36 }));
+  await seedResult('OJT-201-2026-11', 'noah.williams@acme.com', 1, 1, 74, 'marcus.johnson@acme.com', ago({ d: 14 }), 'Solid ownership of two production tasks.');
+  // OJT-202
+  await seedResult('OJT-202-2026-12', 'grace.liu@acme.com', 0, 1, 65, 'nina.patel@acme.com', ago({ d: 5 }));
+  // EMP-301 annual security
+  await seedResult('EMP-301-2026-Q4', 'alex.chen@acme.com', 0, 1, 95, 'sarah.kim@acme.com', ago({ d: 20 }));
+  await seedResult('EMP-301-2026-Q4', 'alex.chen@acme.com', 1, 1, 92, 'lena.petrov@acme.com', ago({ d: 15 }));
+  await seedResult('EMP-301-2026-Q4', 'emily.zhang@acme.com', 0, 1, 90, 'sarah.kim@acme.com', ago({ d: 20 }));
+  await seedResult('EMP-301-2026-Q4', 'emily.zhang@acme.com', 1, 1, 85, 'lena.petrov@acme.com', ago({ d: 14 }));
+  await seedResult('EMP-301-2026-Q4', 'diego.morales@acme.com', 0, 1, 88, 'sarah.kim@acme.com', ago({ d: 18 }));
+  await seedResult('EMP-301-2026-Q4', 'tom.becker@acme.com', 0, 1, 70, 'sarah.kim@acme.com', ago({ d: 19 }), 'Below pass mark (80).');
+  await seedResult('EMP-301-2026-Q4', 'tom.becker@acme.com', 0, 2, 82, 'sarah.kim@acme.com', ago({ d: 12 }), 'Retake passed.');
+  await seedResult('EMP-301-2026-Q4', 'sofia.rossi@acme.com', 0, 1, 60, 'sarah.kim@acme.com', ago({ d: 17 }), 'Below pass mark (80) — retake required.');
+  await seedResult('EMP-301-2026-Q4', 'nina.patel@acme.com', 0, 1, 92, 'sarah.kim@acme.com', ago({ d: 21 }));
+  await seedResult('EMP-301-2026-Q4', 'nina.patel@acme.com', 1, 1, 90, 'lena.petrov@acme.com', ago({ d: 16 }));
+  // EMP-302
+  await seedResult('EMP-302-2026-11', 'emily.zhang@acme.com', 0, 1, 86, 'sarah.kim@acme.com', ago({ d: 42 }));
+  await seedResult('EMP-302-2026-11', 'emily.zhang@acme.com', 1, 1, 84, 'priya.sharma@acme.com', ago({ d: 32 }));
+  await seedResult('EMP-302-2026-11', 'emily.zhang@acme.com', 2, 1, 90, 'priya.sharma@acme.com', ago({ d: 20 }));
+  await seedResult('EMP-302-2026-11', 'diego.morales@acme.com', 0, 1, 78, 'sarah.kim@acme.com', ago({ d: 42 }));
+  await seedResult('EMP-302-2026-11', 'diego.morales@acme.com', 1, 1, 66, 'priya.sharma@acme.com', ago({ d: 32 }));
+  await seedResult('EMP-302-2026-11', 'diego.morales@acme.com', 2, 1, 68, 'priya.sharma@acme.com', ago({ d: 22 }), 'Below pass mark (70).');
+  await seedResult('EMP-302-2026-11', 'diego.morales@acme.com', 2, 2, 82, 'priya.sharma@acme.com', ago({ d: 17 }), 'Retake passed.');
+  // EMP-303
+  await seedResult('EMP-303-2026-10', 'sofia.rossi@acme.com', 0, 1, 82, 'nina.patel@acme.com', ago({ d: 70 }));
+  await seedResult('EMP-303-2026-10', 'sofia.rossi@acme.com', 1, 1, 85, 'james.wilson@acme.com', ago({ d: 56 }));
+
+  // Finalize enrollments: completed + certificate when every exam of the course has been passed.
+  for (const en of enrollments) {
+    const info = classInfo[en.classCode];
+    const exams = courseExams[en.courseCode];
+    const rr = await db.query(`SELECT exam_id AS "examId", result, recorded_at AS "recordedAt" FROM trn_exam_results WHERE class_id = $1 AND lower(trainee_email) = lower($2) ORDER BY recorded_at`, [info.id, en.email]);
+    const passed = new Set(rr.rows.filter((row: any) => row.result === 'passed').map((row: any) => row.examId));
+    if (rr.rows.length > 0 && exams.every((e) => passed.has(e.id))) {
+      const last = rr.rows[rr.rows.length - 1];
+      const cert = `ACME-${new Date().getFullYear()}-${en.courseCode.replace(/[^A-Z0-9]/g, '')}-${String(en.id).padStart(4, '0')}`;
+      await db.query(`UPDATE trn_enrollments SET status = 'completed', completed_at = $2, certificate_no = $3 WHERE id = $1`, [en.id, last.recordedAt || ago({ d: 1 }), cert]);
+    } else if (rr.rows.length > 0) {
+      await db.query(`UPDATE trn_enrollments SET status = 'in_progress' WHERE id = $1`, [en.id]);
+    }
+  }
+
+  // ───────────────────────────── Employee competency assessment ─────────────────────────────
+  console.log('→ Seeding competency…');
+  const compMeta: Record<string, { id: number; target: number; weight: number; family: string }> = {};
+  async function seedComp(code: string, name: string, category: string, family: string, target: number, weight: number, courses: string[], description: string) {
+    const r = await db.query(
+      `INSERT INTO cp_competencies (code, name, category, job_family, description, target_level, weight, course_codes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb) RETURNING id`,
+      [code, name, category, family, description, target, weight, JSON.stringify(courses)],
+    );
+    compMeta[code] = { id: r.rows[0].id, target, weight, family };
+  }
+  await seedComp('CORE-COMM', 'Communication', 'behavioral', 'all', 3, 1, ['FR-102'], 'Communicates clearly and concisely in writing and in meetings; adapts the message to the audience.');
+  await seedComp('CORE-AGILE', 'Agile & Collaboration', 'behavioral', 'all', 3, 1, ['FR-102'], 'Works iteratively, gives and receives feedback, and collaborates across functions.');
+  await seedComp('CORE-INTEG', 'Integrity & Accountability', 'behavioral', 'all', 4, 1, [], 'Owns commitments, acts with transparency and takes responsibility for outcomes.');
+  await seedComp('CORE-CUST', 'Customer Focus', 'behavioral', 'all', 3, 1, ['EMP-303'], 'Understands customer needs and makes decisions that improve customer outcomes.');
+  await seedComp('TECH-DATA', 'Data Literacy & SQL', 'technical', 'all', 3, 1, ['FR-103'], 'Reads, queries and interprets data to support decisions; comfortable with SQL and basic analytics.');
+  await seedComp('TECH-SEC', 'Security & Compliance Awareness', 'domain', 'all', 4, 1.5, ['EMP-301'], 'Applies security and compliance practices: phishing awareness, data handling, access hygiene and incident reporting.');
+  await seedComp('TECH-PROG', 'Programming Fundamentals', 'technical', 'engineering', 3, 1.5, ['FR-101'], 'Writes clean, tested code and understands data structures, complexity and debugging.');
+  await seedComp('TECH-CLOUD', 'Cloud Architecture & Reliability', 'technical', 'engineering', 4, 1.5, ['EMP-302'], 'Designs reliable, observable and cost-aware services on cloud infrastructure.');
+  await seedComp('TECH-OPS', 'Incident Management & SRE Practices', 'technical', 'engineering', 3, 1.2, ['OJT-201'], 'Detects, triages, mitigates and reviews production incidents; automates toil.');
+  await seedComp('TECH-QA', 'Quality Engineering & Testing', 'technical', 'engineering', 3, 1, ['FR-101'], 'Designs test strategies, writes automated tests and prevents regressions.');
+  await seedComp('TECH-ITSM', 'IT Service Management', 'technical', 'it', 3, 1.2, ['OJT-202'], 'Handles tickets, SLAs, escalations and end-user communication on the service desk.');
+  await seedComp('SALES-DISC', 'Consultative Discovery', 'domain', 'sales', 3, 1.2, ['EMP-303'], 'Runs discovery conversations, qualifies opportunities and builds account plans.');
+  await seedComp('LEAD-COACH', 'Coaching & People Leadership', 'leadership', 'leadership', 4, 1, [], 'Coaches team members, gives actionable feedback and builds high-performing teams.');
+
+  const familyFor = (dept: string) => {
+    const d = dept.toLowerCase();
+    if (d === 'engineering' || d === 'technology' || d === 'security') return 'engineering';
+    if (d === 'sales' || d === 'customer success') return 'sales';
+    if (d === 'product') return 'product';
+    if (d === 'it') return 'it';
+    if (d === 'finance') return 'finance';
+    if (d === 'people') return 'people';
+    if (d === 'executive') return 'leadership';
+    return 'all';
+  };
+  const levelFor = (score: number) => (score < 2 ? 'Needs Improvement' : score < 3 ? 'Developing' : score < 3.75 ? 'Proficient' : score < 4.5 ? 'Strong' : 'Outstanding');
+  type RatingSeed = { self?: number; manager?: number; final?: number; selfNote?: string; managerNote?: string };
+  function buildRatings(dept: string, base: RatingSeed, overrides: Record<string, RatingSeed> = {}): Record<string, RatingSeed> {
+    const out: Record<string, RatingSeed> = {};
+    for (const [code, m] of Object.entries(compMeta)) {
+      if (m.family !== 'all' && m.family !== familyFor(dept)) continue;
+      out[code] = { ...base, ...(overrides[code] || {}) };
+    }
+    return out;
+  }
+  async function seedAssessment(o: {
+    employee: string; dept: string; period: string; type: string; reviewer: string; status: string; due?: string | null;
+    ratings: Record<string, RatingSeed>; selfComment?: string; reviewerComment?: string; strengths?: string; gaps?: string; devPlan?: string;
+    createdDaysAgo: number; finalizeDaysAgo?: number;
+  }) {
+    const createdAt = ago({ d: o.createdDaysAgo });
+    const ar = await db.query(
+      `INSERT INTO cp_assessments (employee_email, reviewer_email, period, review_type, status, due_date, created_by, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,'draft',$5,$2,$6,$6) RETURNING id`,
+      [o.employee, o.reviewer, o.period, o.type, o.due ?? null, createdAt],
+    );
+    const aid = ar.rows[0].id as number;
+    const items = Object.entries(compMeta).filter(([, m]) => m.family === 'all' || m.family === familyFor(o.dept));
+    const scoreRows: { code: string; target: number; weight: number; final: number }[] = [];
+    for (const [code, m] of items) {
+      const rt = o.ratings[code] || {};
+      const selfR = o.status === 'draft' ? null : (rt.self ?? 3);
+      const mgrR = o.status === 'manager_reviewed' || o.status === 'finalized' ? (rt.manager ?? selfR ?? 3) : null;
+      const finR = o.status === 'finalized' ? (rt.final ?? mgrR ?? selfR ?? 3) : null;
+      await db.query(
+        `INSERT INTO cp_assessment_items (assessment_id, competency_id, target_level, weight, self_rating, manager_rating, final_rating, self_comment, manager_comment)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [aid, m.id, m.target, m.weight, selfR, mgrR, finR, rt.selfNote || '', rt.managerNote || ''],
+      );
+      if (finR !== null) scoreRows.push({ code, target: m.target, weight: m.weight, final: finR });
+    }
+    if (o.status === 'draft') return;
+    const selfAt = ago({ d: Math.max(1, o.createdDaysAgo - 2) });
+    if (o.status === 'self_submitted') {
+      await db.query(`UPDATE cp_assessments SET status='self_submitted', self_submitted_at=$2, self_comment=$3, updated_at=$2 WHERE id=$1`, [aid, selfAt, o.selfComment || '']);
+      return;
+    }
+    const mgrAt = ago({ d: Math.max(1, o.createdDaysAgo - 5) });
+    if (o.status === 'manager_reviewed') {
+      await db.query(
+        `UPDATE cp_assessments SET status='manager_reviewed', self_submitted_at=$2, manager_reviewed_at=$3, self_comment=$4, reviewer_comment=$5, strengths=$6, gaps=$7, development_plan=$8, updated_at=$3 WHERE id=$1`,
+        [aid, selfAt, mgrAt, o.selfComment || '', o.reviewerComment || '', o.strengths || '', o.gaps || '', o.devPlan || ''],
+      );
+      return;
+    }
+    const finAt = ago({ d: Math.max(1, o.finalizeDaysAgo ?? 3) });
+    const totalW = scoreRows.reduce((s, x) => s + x.weight, 0) || 1;
+    const score = Math.round((scoreRows.reduce((s, x) => s + x.final * x.weight, 0) / totalW) * 100) / 100;
+    const autoGaps = scoreRows.filter((x) => x.final < x.target).map((x) => `${x.code} (${x.final}/${x.target})`).join(', ');
+    const autoStrengths = scoreRows.filter((x) => x.final >= x.target + 1).map((x) => `${x.code} (+${x.final - x.target})`).join(', ');
+    await db.query(
+      `UPDATE cp_assessments SET status='finalized', self_submitted_at=$2, manager_reviewed_at=$3, finalized_at=$4, finalized_by=$5, overall_score=$6, overall_level=$7,
+         self_comment=$8, reviewer_comment=$9, strengths=$10, gaps=$11, development_plan=$12, updated_at=$4 WHERE id=$1`,
+      [aid, selfAt, mgrAt, finAt, o.reviewer, score, levelFor(score), o.selfComment || '', o.reviewerComment || '', o.strengths || autoStrengths, o.gaps || autoGaps, o.devPlan || ''],
+    );
+  }
+
+  // 2026-H2 (current period)
+  await seedAssessment({
+    employee: 'lucas.meyer@acme.com', dept: 'Engineering', period: '2026-H2', type: 'probation', reviewer: 'marcus.johnson@acme.com', status: 'finalized', due: daysFromToday(-5),
+    ratings: buildRatings('Engineering', { self: 4, manager: 4, final: 4 }, {
+      'CORE-CUST': { self: 3, manager: 3, final: 3 },
+      'TECH-PROG': { self: 4, manager: 4, final: 4, managerNote: 'Very solid for a fresher; clean, tested code.' },
+      'TECH-CLOUD': { self: 3, manager: 2, final: 2, managerNote: 'Needs structured practice: architecture, reliability and cost.' },
+      'TECH-DATA': { self: 3, manager: 2, final: 2, managerNote: 'SQL joins and window functions still shaky.' },
+      'TECH-OPS': { self: 3, manager: 2, final: 2, managerNote: 'No production on-call exposure yet.' },
+      'TECH-QA': { self: 3, manager: 3, final: 3 },
+      'TECH-SEC': { self: 4, manager: 4, final: 4 },
+    }),
+    selfComment: 'I grew a lot during the bootcamp and feel confident in coding, but I want to deepen cloud and data skills.',
+    reviewerComment: 'Great start. Ready for squad work with a mentor; book EMP-302 and the data foundations course next.',
+    devPlan: 'Complete EMP-302 (Cloud Architecture) in Q1 2027, attend the data foundations pilot (FR-103) and shadow two on-call shifts.',
+    createdDaysAgo: 16, finalizeDaysAgo: 3,
+  });
+  await seedAssessment({
+    employee: 'minh.tran@acme.com', dept: 'Engineering', period: '2026-H2', type: 'probation', reviewer: 'marcus.johnson@acme.com', status: 'manager_reviewed', due: daysFromToday(2),
+    ratings: buildRatings('Engineering', { self: 3, manager: 3 }, { 'TECH-QA': { self: 4, manager: 4, managerNote: 'Excellent test coverage mindset.' }, 'TECH-PROG': { self: 3, manager: 3 } }),
+    selfComment: 'Testing and API work are my strengths; still building confidence in system design.',
+    reviewerComment: 'Solid progress after the retake. Ready to finalize after calibration.', strengths: 'TECH-QA (+1)', gaps: 'TECH-CLOUD, TECH-OPS', devPlan: 'Join platform OJT shadowing and complete EMP-302.',
+    createdDaysAgo: 14,
+  });
+  await seedAssessment({
+    employee: 'aisha.khan@acme.com', dept: 'Data & Analytics', period: '2026-H2', type: 'probation', reviewer: 'priya.sharma@acme.com', status: 'self_submitted', due: daysFromToday(3),
+    ratings: buildRatings('Data & Analytics', { self: 4 }, { 'TECH-DATA': { self: 5, selfNote: 'Led the cohort analytics dashboard project.' }, 'CORE-COMM': { self: 4 } }),
+    selfComment: 'Strong on data and communication; looking for more exposure to cloud data pipelines.',
+    createdDaysAgo: 10,
+  });
+  await seedAssessment({ employee: 'olivia.brown@acme.com', dept: 'Product', period: '2026-H2', type: 'probation', reviewer: 'sarah.kim@acme.com', status: 'draft', due: daysFromToday(7), ratings: {}, createdDaysAgo: 2 });
+  await seedAssessment({
+    employee: 'noah.williams@acme.com', dept: 'Engineering', period: '2026-H2', type: 'ojt_review', reviewer: 'marcus.johnson@acme.com', status: 'manager_reviewed', due: daysFromToday(-2),
+    ratings: buildRatings('Engineering', { self: 3, manager: 3 }, { 'TECH-OPS': { self: 4, manager: 4, managerNote: 'Owns runbook updates and incident follow-ups.' }, 'TECH-PROG': { self: 3, manager: 2, managerNote: 'Scripting quality needs consistency.' } }),
+    selfComment: 'I enjoyed owning two production tasks and want to keep improving automation.',
+    reviewerComment: 'Strong operational instincts; coding consistency is the main gap.', devPlan: 'Finish OJT-201 final assessment, pair weekly with Emily on automation scripts.',
+    createdDaysAgo: 9,
+  });
+  await seedAssessment({
+    employee: 'grace.liu@acme.com', dept: 'IT', period: '2026-H2', type: 'ojt_review', reviewer: 'david.okafor@acme.com', status: 'self_submitted', due: daysFromToday(4),
+    ratings: buildRatings('IT', { self: 3 }, { 'TECH-ITSM': { self: 4, selfNote: 'Handled 40+ tickets during the first month.' }, 'CORE-CUST': { self: 4 } }),
+    selfComment: 'Comfortable with the ticketing tool and SLA priorities; need more practice on network troubleshooting.',
+    createdDaysAgo: 6,
+  });
+  await seedAssessment({
+    employee: 'diego.morales@acme.com', dept: 'Engineering', period: '2026-H2', type: 'mid_year', reviewer: 'marcus.johnson@acme.com', status: 'finalized', due: daysFromToday(-10),
+    ratings: buildRatings('Engineering', { self: 4, manager: 4, final: 4 }, {
+      'TECH-CLOUD': { self: 4, manager: 4, final: 4, managerNote: 'Led the active/active architecture review.' },
+      'TECH-OPS': { self: 5, manager: 5, final: 5, managerNote: 'Exceptional incident command during the payments SEV2.' },
+      'TECH-DATA': { self: 3, manager: 2, final: 2, managerNote: 'Query performance analysis is a growth area.' },
+      'TECH-SEC': { self: 4, manager: 3, final: 3, managerNote: 'Complete the annual security training and apply it to runbooks.' },
+      'TECH-QA': { self: 3, manager: 3, final: 3 },
+      'CORE-CUST': { self: 3, manager: 3, final: 3 },
+    }),
+    selfComment: 'Proud of the reliability work this half; want to improve data analysis and formal security practices.',
+    reviewerComment: 'A strong half with visible impact on reliability. Two clear development areas.',
+    devPlan: 'Refresh SQL and data analysis (FR-103) and complete the annual security program (EMP-301) before the next review.',
+    createdDaysAgo: 24, finalizeDaysAgo: 4,
+  });
+  await seedAssessment({
+    employee: 'emily.zhang@acme.com', dept: 'Engineering', period: '2026-H2', type: 'mid_year', reviewer: 'marcus.johnson@acme.com', status: 'manager_reviewed', due: daysFromToday(1),
+    ratings: buildRatings('Engineering', { self: 4, manager: 4 }, { 'TECH-CLOUD': { self: 4, manager: 4, managerNote: 'Excellent design review participation.' }, 'TECH-PROG': { self: 5, manager: 5, managerNote: 'Reference for code quality in the team.' } }),
+    selfComment: 'Delivered the checkout latency work and mentored two freshers.',
+    reviewerComment: 'Exceeds expectations on engineering craft; ready for calibration.',
+    createdDaysAgo: 13,
+  });
+  await seedAssessment({
+    employee: 'tom.becker@acme.com', dept: 'Finance', period: '2026-H2', type: 'annual', reviewer: 'robert.liu@acme.com', status: 'finalized', due: daysFromToday(-6),
+    ratings: buildRatings('Finance', { self: 4, manager: 4, final: 4 }, {
+      'TECH-DATA': { self: 3, manager: 2, final: 2, managerNote: 'Reports rely on manual spreadsheets; SQL would save time.' },
+      'TECH-SEC': { self: 3, manager: 3, final: 3, managerNote: 'Complete the annual security exam.' },
+      'CORE-COMM': { self: 4, manager: 4, final: 4, managerNote: 'Clear and concise cost reports.' },
+      'CORE-AGILE': { self: 3, manager: 3, final: 3 },
+      'CORE-INTEG': { self: 4, manager: 4, final: 4 },
+      'CORE-CUST': { self: 4, manager: 4, final: 4 },
+    }),
+    selfComment: 'Finance reporting is in good shape; I want to automate more of the monthly close.',
+    reviewerComment: 'Reliable and thorough. Data skills are the main opportunity.',
+    devPlan: 'Complete EMP-301 this quarter and take FR-103 data foundations in Q1 2027.',
+    createdDaysAgo: 20, finalizeDaysAgo: 5,
+  });
+  // 2026-H1 (historical, finalized)
+  await seedAssessment({
+    employee: 'diego.morales@acme.com', dept: 'Engineering', period: '2026-H1', type: 'mid_year', reviewer: 'marcus.johnson@acme.com', status: 'finalized', due: '2026-06-30',
+    ratings: buildRatings('Engineering', { self: 4, manager: 3, final: 3 }, { 'TECH-OPS': { self: 4, manager: 4, final: 4 }, 'TECH-CLOUD': { self: 3, manager: 3, final: 3 }, 'TECH-DATA': { self: 3, manager: 3, final: 3 }, 'TECH-QA': { self: 3, manager: 3, final: 3 }, 'CORE-CUST': { self: 3, manager: 3, final: 3 } }),
+    selfComment: 'First half focused on stabilizing the platform.',
+    reviewerComment: 'Solid contributor; growing into incident leadership.',
+    createdDaysAgo: 200, finalizeDaysAgo: 185,
+  });
+  await seedAssessment({
+    employee: 'emily.zhang@acme.com', dept: 'Engineering', period: '2026-H1', type: 'mid_year', reviewer: 'marcus.johnson@acme.com', status: 'finalized', due: '2026-06-30',
+    ratings: buildRatings('Engineering', { self: 4, manager: 4, final: 4 }, { 'TECH-CLOUD': { self: 3, manager: 3, final: 3 }, 'TECH-PROG': { self: 4, manager: 4, final: 4 }, 'TECH-DATA': { self: 3, manager: 3, final: 3 }, 'CORE-CUST': { self: 3, manager: 3, final: 3 } }),
+    selfComment: 'Shipped the caching layer and improved API test coverage.',
+    reviewerComment: 'Consistently strong; ready for more architectural ownership.',
+    createdDaysAgo: 205, finalizeDaysAgo: 188,
+  });
+
+  // ───────────────────────────── Meeting room booking ─────────────────────────────
+  console.log('→ Seeding rooms…');
+  const roomIds: Record<string, number> = {};
+  const roomDefs: [string, string, number, string, string, string[], string, string][] = [
+    ['Orchard', 'Singapore HQ — L12', 12, '08:30', '18:00', ['tv', 'video-conference', 'whiteboard'], 'Main meeting room next to the reception.', 'active'],
+    ['Marina', 'Singapore HQ — L12', 6, '08:30', '11:00', ['tv', 'whiteboard'], 'Morning-only huddle room (bookable 08:30–11:00).', 'active'],
+    ['Harbour', 'Singapore HQ — L12', 20, '09:00', '18:30', ['projector', 'video-conference', 'whiteboard', 'conference-phone'], 'Town-hall and training room.', 'active'],
+    ['Hudson', 'New York HQ — Floor 8', 10, '08:00', '17:30', ['tv', 'video-conference', 'whiteboard'], 'Mid-size room for customer calls and reviews.', 'active'],
+    ['Central Park', 'New York HQ — Floor 8', 4, '08:00', '17:30', ['whiteboard'], 'Small huddle room for 1:1s and mentoring.', 'active'],
+    ['Thames', 'London Office — Floor 3', 8, '08:30', '17:00', ['tv', 'video-conference'], 'Quiet room with a river view.', 'active'],
+    ['Spree', 'Berlin Office — Floor 2', 6, '09:00', '17:00', ['tv', 'whiteboard'], 'Team room for the Berlin hub.', 'active'],
+    ['Colorado', 'Austin HQ — Floor 5', 14, '08:30', '18:00', ['projector', 'video-conference', 'whiteboard'], 'Large room used for engineering workshops.', 'active'],
+    ['Titan', 'Austin HQ — Floor 5', 30, '08:00', '18:00', ['projector', 'video-conference', 'conference-phone'], 'Auditorium — under AV upgrade, back in service in January 2027.', 'maintenance'],
+  ];
+  for (const r of roomDefs) {
+    const res = await db.query(
+      `INSERT INTO rm_rooms (name, location, capacity, open_time, close_time, amenities, description, status) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8) RETURNING id`,
+      [r[0], r[1], r[2], r[3], r[4], JSON.stringify(r[5]), r[6], r[7]],
+    );
+    roomIds[r[0]] = res.rows[0].id;
+  }
+  async function seedBooking(room: string, date: string, start: string, end: string, title: string, organizer: string, attendees: string[], purpose: string, status = 'confirmed', reason = '') {
+    await db.query(
+      `INSERT INTO rm_bookings (room_id, title, purpose, organizer_email, attendees, booking_date, start_time, end_time, status, cancel_reason, created_by)
+       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$4)`,
+      [roomIds[room], title, purpose, organizer, JSON.stringify(attendees), date, start, end, status, reason],
+    );
+  }
+  await seedBooking('Orchard', daysFromToday(-2), '10:00', '11:00', 'Weekly Engineering Sync', 'priya.sharma@acme.com', ['alex.chen@acme.com', 'marcus.johnson@acme.com', 'emily.zhang@acme.com', 'diego.morales@acme.com'], 'Weekly engineering leadership sync.');
+  await seedBooking('Harbour', daysFromToday(-1), '14:00', '15:30', 'All-hands rehearsal', 'meera.nair@acme.com', ['alex.chen@acme.com', 'priya.sharma@acme.com', 'hannah.lee@acme.com'], 'Dry run of the quarterly all-hands.');
+  await seedBooking('Orchard', daysFromToday(0), '09:00', '10:30', 'Platform standup & sprint planning', 'marcus.johnson@acme.com', ['diego.morales@acme.com', 'emily.zhang@acme.com', 'noah.williams@acme.com'], 'Sprint planning for the Platform squad.');
+  await seedBooking('Orchard', daysFromToday(0), '14:00', '15:00', 'Vendor call — CloudScale', 'david.okafor@acme.com', ['alex.chen@acme.com', 'tom.becker@acme.com'], 'Renewal discussion with CloudScale.');
+  await seedBooking('Marina', daysFromToday(0), '08:30', '10:00', 'Fresher check-in — Lucas', 'priya.sharma@acme.com', ['lucas.meyer@acme.com'], 'Probation check-in.');
+  await seedBooking('Marina', daysFromToday(0), '10:00', '11:00', '1:1 Alex / Priya', 'alex.chen@acme.com', ['priya.sharma@acme.com'], 'Weekly 1:1.');
+  await seedBooking('Harbour', daysFromToday(0), '13:30', '16:30', 'Fresher Bootcamp — Module review', 'priya.sharma@acme.com', ['lucas.meyer@acme.com', 'minh.tran@acme.com', 'aisha.khan@acme.com', 'ethan.wright@acme.com'], 'Review session for the fresher cohorts.');
+  await seedBooking('Hudson', daysFromToday(0), '10:00', '11:00', 'Globex escalation prep', 'james.wilson@acme.com', ['sofia.rossi@acme.com', 'nina.patel@acme.com'], 'Prepare talking points for the Globex call.');
+  await seedBooking('Thames', daysFromToday(0), '15:00', '16:00', 'SOC 2 evidence review', 'lena.petrov@acme.com', ['david.okafor@acme.com', 'hannah.lee@acme.com'], 'Review access-review evidence before submitting to the auditor.');
+  await seedBooking('Spree', daysFromToday(0), '09:30', '10:30', 'EU hiring sync', 'hannah.lee@acme.com', ['lena.petrov@acme.com'], 'Hiring pipeline for the Berlin hub.');
+  await seedBooking('Orchard', daysFromToday(0), '16:00', '17:00', 'Vendor demo — cancelled', 'david.okafor@acme.com', ['alex.chen@acme.com', 'marcus.johnson@acme.com'], 'CloudScale add-on demo.', 'cancelled', 'Vendor rescheduled to next week.');
+  await seedBooking('Orchard', daysFromToday(1), '09:00', '11:00', 'Q4 Migration Cutover — Go/No-Go', 'alex.chen@acme.com', ['priya.sharma@acme.com', 'marcus.johnson@acme.com', 'diego.morales@acme.com', 'sarah.kim@acme.com', 'emily.zhang@acme.com', 'lena.petrov@acme.com'], 'Final readiness review before the cutover window.');
+  await seedBooking('Marina', daysFromToday(1), '08:30', '09:30', 'Interview debrief — Staff Engineer', 'hannah.lee@acme.com', ['alex.chen@acme.com', 'priya.sharma@acme.com', 'marcus.johnson@acme.com'], 'Submit scorecards and align on the recommendation.');
+  await seedBooking('Harbour', daysFromToday(2), '09:00', '12:00', 'OJT-201 Mid-rotation workshop', 'marcus.johnson@acme.com', ['noah.williams@acme.com', 'priya.sharma@acme.com', 'emily.zhang@acme.com'], 'Hands-on workshop for the platform OJT intake.');
+  await seedBooking('Central Park', daysFromToday(2), '13:00', '14:00', 'Mentoring — Emily & Minh', 'emily.zhang@acme.com', ['minh.tran@acme.com'], 'Career mentoring session.');
+  await seedBooking('Hudson', daysFromToday(3), '14:00', '15:30', 'Sales pipeline review', 'james.wilson@acme.com', ['sofia.rossi@acme.com', 'nina.patel@acme.com', 'meera.nair@acme.com'], 'Deal inspection for Q1.');
+  await seedBooking('Orchard', daysFromToday(3), '16:00', '17:00', 'Staff Engineer interview debrief', 'hannah.lee@acme.com', ['alex.chen@acme.com', 'priya.sharma@acme.com', 'marcus.johnson@acme.com'], 'Hiring committee debrief.');
+  await seedBooking('Colorado', daysFromToday(4), '10:00', '12:00', 'Platform architecture review', 'marcus.johnson@acme.com', ['priya.sharma@acme.com', 'diego.morales@acme.com', 'emily.zhang@acme.com', 'noah.williams@acme.com'], 'Review the active/active API tier design.');
+  await seedBooking('Thames', daysFromToday(5), '10:00', '11:00', 'Board update prep', 'alex.chen@acme.com', ['tom.becker@acme.com'], 'Review numbers for the board reliability section.');
+  await seedBooking('Spree', daysFromToday(6), '13:00', '14:30', 'Security training dry-run', 'lena.petrov@acme.com', ['priya.sharma@acme.com', 'hannah.lee@acme.com'], 'Dry run of the 2027 security awareness workshop.');
+  await seedBooking('Orchard', daysFromToday(7), '15:00', '16:30', 'Cohort 2027-01 kickoff planning', 'priya.sharma@acme.com', ['emily.zhang@acme.com', 'hannah.lee@acme.com'], 'Plan the January fresher bootcamp cohort.');
+
   // Sync project sequences to max existing issue numbers
   for (const [key, p] of Object.entries(projects)) {
     await db.query(`UPDATE jira_projects SET issue_seq = GREATEST(issue_seq, $2) WHERE id = $1`, [p.id, p.seq]);
@@ -871,7 +1349,11 @@ async function main() {
     (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM emails) AS emails, (SELECT count(*) FROM jira_issues) AS issues,
     (SELECT count(*) FROM sp_items) AS sp_items, (SELECT count(*) FROM cal_events) AS events, (SELECT count(*) FROM chat_messages) AS chat_messages,
     (SELECT count(*) FROM doc_pages) AS pages, (SELECT count(*) FROM itsm_tickets) AS itsm_tickets, (SELECT count(*) FROM hr_time_off) AS time_off,
-    (SELECT count(*) FROM crm_opportunities) AS opportunities, (SELECT count(*) FROM idn_apps) AS apps, (SELECT count(*) FROM api_keys) AS api_keys`);
+    (SELECT count(*) FROM crm_opportunities) AS opportunities, (SELECT count(*) FROM idn_apps) AS apps, (SELECT count(*) FROM api_keys) AS api_keys,
+    (SELECT count(*) FROM trn_courses) AS courses, (SELECT count(*) FROM trn_exams) AS exams, (SELECT count(*) FROM trn_classes) AS classes,
+    (SELECT count(*) FROM trn_enrollments) AS enrollments, (SELECT count(*) FROM trn_exam_results) AS exam_results,
+    (SELECT count(*) FROM cp_competencies) AS competencies, (SELECT count(*) FROM cp_assessments) AS assessments,
+    (SELECT count(*) FROM rm_rooms) AS rooms, (SELECT count(*) FROM rm_bookings) AS bookings`);
   console.log('✓ Seed complete:', counts.rows[0]);
   await closeDb();
 }

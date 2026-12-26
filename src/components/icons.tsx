@@ -56,6 +56,9 @@ const P: Record<string, string> = {
   arrowRight: 'M5 12h14 M13 6l6 6-6 6',
   arrowUpRight: 'M7 17L17 7 M8 7h9v9',
   info: 'M12 21a9 9 0 100-18 9 9 0 000 18z M12 11v5 M12 8v.5',
+  award: 'M12 15a6 6 0 100-12 6 6 0 000 12z M8.5 14L7 22l5-3 5 3-1.5-8',
+  door: 'M4 21h16 M6 21V4h12v17 M14 12h.01',
+  target: 'M12 21a9 9 0 100-18 9 9 0 000 18z M12 17a5 5 0 100-10 5 5 0 000 10z M12 13a1 1 0 100-2 1 1 0 000 2z',
 };
 
 export function Icon({ name, size = 16, className, style }: { name: keyof typeof P | string; size?: number; className?: string; style?: CSSProperties }) {

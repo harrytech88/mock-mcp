@@ -3,7 +3,7 @@ name: Publish to PyPI
 # Publishes the `mock-mcp` Python package (bundled Next.js standalone server + CLI) to PyPI.
 #
 # Trigger options:
-#   • Push a tag like v1.1.1  → builds the wheel, tests it against SQLite (default) and PostgreSQL, then publishes to PyPI.
+#   • Push a tag like v1.2.0  → builds the wheel, tests it against SQLite (default) and PostgreSQL, then publishes to PyPI.
 #   • Run this workflow manually (workflow_dispatch) → builds + tests only (no publish).
 #
 # One-time PyPI setup (recommended: Trusted Publishing, no API token needed):
@@ -102,7 +102,7 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3050/)" = "200"
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3050/api/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"ping"}')" = "401"
           TOOLS=$(curl -s -X POST http://127.0.0.1:3050/api/mcp -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python -c "import sys,json; print(len(json.load(sys.stdin)['result']['tools']))")
-          echo "tools: $TOOLS"; test "$TOOLS" = "119"
+          echo "tools: $TOOLS"; test "$TOOLS" = "166"
           curl -s -X POST http://127.0.0.1:3050/api/mcp -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
             -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"workspace_digest","arguments":{}}}' | python -c "import sys,json; r=json.load(sys.stdin)['result']; assert not r['isError'] and 'summary' in r['structuredContent']; print('workspace_digest ok')"
           curl -s -X POST http://127.0.0.1:3050/api/mcp -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \

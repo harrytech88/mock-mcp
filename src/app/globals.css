@@ -551,3 +551,22 @@ pre.code {
 .demo-key:disabled { opacity: .6; cursor: progress; }
 
 .grid > * { min-width: 0; }
+
+/* ───────────── Room booking board ───────────── */
+.rb-scroll { overflow-x: auto; }
+.rb-grid { display: grid; align-items: stretch; }
+.rb-corner { position: sticky; left: 0; z-index: 3; background: var(--bg-subtle); border-right: 1px solid var(--line-200); border-bottom: 1px solid var(--line-200); padding: 7px 10px; font-size: 11px; font-weight: 700; color: var(--ink-500); text-transform: uppercase; letter-spacing: .04em; }
+.rb-time { background: var(--bg-subtle); border-bottom: 1px solid var(--line-200); border-right: 1px solid var(--line-100); padding: 7px 2px; text-align: center; font-size: 11px; color: var(--ink-500); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rb-time.hour { font-weight: 700; color: var(--ink-700); }
+.rb-room { position: sticky; left: 0; z-index: 2; background: #fff; border: none; border-right: 1px solid var(--line-200); border-bottom: 1px solid var(--line-200); padding: 7px 10px; text-align: left; display: flex; flex-direction: column; gap: 1px; cursor: pointer; font-family: inherit; }
+.rb-room:hover { background: var(--blue-050); }
+.rb-room .strong { font-size: 12.5px; }
+.rb-slot { position: relative; border: none; border-right: 1px solid var(--line-100); border-bottom: 1px solid var(--line-200); background: #fff; min-height: 44px; padding: 0; cursor: pointer; transition: background .08s; }
+.rb-slot:hover { background: #d9eefc; }
+.rb-slot.busy { background: repeating-linear-gradient(135deg, #eef1f4, #eef1f4 5px, #e3e8ee 5px, #e3e8ee 10px); cursor: default; }
+.rb-slot.off { background: #f6f7f9; cursor: default; }
+.rb-booking { z-index: 1; margin: 3px; border: none; border-radius: 6px; background: #0e7490; color: #fff; padding: 4px 7px; text-align: left; cursor: pointer; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: 1px; font-family: inherit; box-shadow: 0 1px 2px rgba(15, 23, 42, .18); min-width: 0; }
+.rb-booking:hover { filter: brightness(1.08); }
+.rb-booking.mine { background: #0972d3; }
+.rb-booking-title { font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rb-booking-meta { font-size: 10px; opacity: .9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

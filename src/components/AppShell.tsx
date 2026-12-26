@@ -23,10 +23,13 @@ const SYSTEMS: NavDef[] = [
   { href: '/jira', label: 'Jira', glyph: '', icon: 'ticket', color: '#0052cc', short: 'Issues' },
   { href: '/sharepoint', label: 'SharePoint', glyph: '', icon: 'folder', color: '#03787c', short: 'Files' },
   { href: '/calendar', label: 'Calendar & Teams', glyph: '', icon: 'calendar', color: '#6b4fd8', short: 'Meetings' },
+  { href: '/rooms', label: 'Room Booking', glyph: '', icon: 'door', color: '#0e7490', short: 'Rooms' },
   { href: '/slack', label: 'Slack', glyph: '', icon: 'chat', color: '#4a154b', short: 'Chat' },
   { href: '/confluence', label: 'Confluence', glyph: '', icon: 'doc', color: '#1868db', short: 'Docs' },
   { href: '/servicenow', label: 'ServiceNow', glyph: '', icon: 'headset', color: '#0b7a80', short: 'ITSM' },
   { href: '/workday', label: 'Workday', glyph: '', icon: 'briefcase', color: '#d35400', short: 'HR' },
+  { href: '/training', label: 'Training', glyph: '', icon: 'award', color: '#b45309', short: 'LMS' },
+  { href: '/competency', label: 'Competency', glyph: '', icon: 'target', color: '#7c3aed', short: 'Skills' },
   { href: '/salesforce', label: 'Salesforce', glyph: '', icon: 'dollar', color: '#0b8bd6', short: 'CRM' },
   { href: '/identity', label: 'Okta Identity', glyph: '', icon: 'shield', color: '#2c3e50', short: 'SSO' },
 ];
@@ -99,7 +102,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#2ea043', display: 'inline-block' }} />
               <span className="tiny strong" style={{ color: 'var(--ink-700)' }}>Mock environment · PostgreSQL</span>
             </div>
-            <div className="tiny muted" style={{ marginTop: 4, lineHeight: 1.4 }}>10 simulated systems · REST API + MCP server · v1.1.1</div>
+            <div className="tiny muted" style={{ marginTop: 4, lineHeight: 1.4 }}>13 simulated systems · REST API + MCP server · v1.2.0</div>
           </div>
         </aside>
 

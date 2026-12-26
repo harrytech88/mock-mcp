@@ -115,7 +115,7 @@ async function getSqlite(): Promise<DatabaseSyncType> {
 /* ───────────────────────────── SQLite translation layer ───────────────────────────── */
 
 /** Columns stored as JSON text in SQLite (jsonb in PostgreSQL) — parsed back into JS values on read. */
-const JSON_FIELDS = new Set(['toEmails', 'ccEmails', 'bccEmails', 'attachments', 'labels', 'tags', 'reactions', 'scopes']);
+const JSON_FIELDS = new Set(['toEmails', 'ccEmails', 'bccEmails', 'attachments', 'labels', 'tags', 'reactions', 'scopes', 'amenities', 'attendees', 'courseCodes']);
 /** Columns computed as booleans in PostgreSQL but returned as 0/1 integers by SQLite. */
 const BOOLEAN_FIELDS = new Set(['isRead', 'isStarred', 'isDeleted', 'hasContent', 'allDay', 'isOnline', 'isPrivate', 'isDm', 'isMember', 'slaBreached', 'isWorkNote']);
 

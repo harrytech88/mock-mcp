@@ -6,7 +6,7 @@ import { SERVER_NAME, SERVER_TITLE, SERVER_VERSION, TOOL_MAP, mcpToolList, scope
 export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const LATEST_PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0];
 
-export const SERVER_INSTRUCTIONS = `Acme Enterprise Mock Suite — a simulated enterprise workspace (mail, Jira, SharePoint, Calendar + Teams, Slack, Confluence, ServiceNow, Workday, Salesforce, Okta).
+export const SERVER_INSTRUCTIONS = `Acme Enterprise Mock Suite — a simulated enterprise workspace (mail, Jira, SharePoint, Calendar + Teams, meeting room booking, Slack, Confluence, ServiceNow, Workday, Salesforce, Okta, training management, employee competency assessment).
 
 Authentication & permissions:
 - Every request must carry an API key: "Authorization: Bearer <api-key>" (or an X-API-Key header). Ask the operator for a key; demo keys are listed in docs/MCP_USAGE.md.
@@ -16,7 +16,8 @@ Conventions:
 - Identity: tools act as the owner of the API key making the request unless you pass mailbox / email / actor / organizer / from / author. Call directory_list_users or directory_find_user to resolve people to email addresses.
 - Dates: date-times are ISO 8601 (e.g. "2026-12-24T14:00:00+07:00"); date-only fields use YYYY-MM-DD.
 - Discovery: list tools return compact summaries; get/read tools return full bodies. Use search_everything for cross-system lookup and workspace_digest for a one-call daily briefing.
-- IDs: email ids, Jira keys (OPS-142), SharePoint item ids, event ids, channel names, page ids, ticket numbers (INC0000001), lead/opportunity ids and app names are stable and returned by list tools.
+- IDs: email ids, Jira keys (OPS-142), SharePoint item ids, event ids, channel names, page ids, ticket numbers (INC0000001), lead/opportunity ids, course codes (FR-101), class codes, room names and assessment ids are stable and returned by list tools.
+- Shared employee directory: training trainees/trainers, room organizers/attendees and competency assessments all reference the same directory accounts (users). Resolve people with directory_find_user first.
 - Mutations take effect immediately in the shared database and are visible in the web UI. Prefer drafts or confirmation for destructive tools.
 - Errors are returned with isError=true and a human-readable message; fix the arguments and retry.`;
 

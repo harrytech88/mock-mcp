@@ -13,10 +13,13 @@ const SYSTEM_CARDS = [
   { key: 'jira', name: 'Jira', desc: 'Projects, sprints, issues, workflow transitions and comments.', href: '/jira', icon: 'ticket', color: '#0052cc', tag: 'Issues' },
   { key: 'sharepoint', name: 'SharePoint', desc: 'Sites, folders, versioned files, sharing and search.', href: '/sharepoint', icon: 'folder', color: '#03787c', tag: 'Files' },
   { key: 'calendar', name: 'Calendar & Teams', desc: 'Events, invitations, RSVP, free/busy and Teams meeting links.', href: '/calendar', icon: 'calendar', color: '#6b4fd8', tag: 'Meetings' },
+  { key: 'rooms', name: 'Room Booking', desc: 'Meeting rooms with max seats, 30-minute opening blocks and participant lists.', href: '/rooms', icon: 'door', color: '#0e7490', tag: 'Rooms' },
   { key: 'slack', name: 'Slack', desc: 'Channels, threads, direct messages and search.', href: '/slack', icon: 'chat', color: '#4a154b', tag: 'Chat' },
   { key: 'docs', name: 'Confluence', desc: 'Spaces, Markdown pages, versions and comments.', href: '/confluence', icon: 'doc', color: '#1868db', tag: 'Docs' },
   { key: 'itsm', name: 'ServiceNow', desc: 'Incidents, requests and changes with SLA tracking.', href: '/servicenow', icon: 'headset', color: '#0b7a80', tag: 'ITSM' },
   { key: 'people', name: 'Workday', desc: 'Employee directory, org data and time-off approvals.', href: '/workday', icon: 'briefcase', color: '#d35400', tag: 'HR' },
+  { key: 'training', name: 'Training', desc: 'Courses for freshers, OJT and employees · exams, classes, trainers and certificates.', href: '/training', icon: 'award', color: '#b45309', tag: 'LMS' },
+  { key: 'competency', name: 'Competency', desc: 'Skill framework, self & manager assessments, calibration and development plans.', href: '/competency', icon: 'target', color: '#7c3aed', tag: 'Skills' },
   { key: 'crm', name: 'Salesforce', desc: 'Accounts, contacts, leads, opportunities and pipeline.', href: '/salesforce', icon: 'dollar', color: '#0b8bd6', tag: 'CRM' },
   { key: 'identity', name: 'Okta Identity', desc: 'Groups, SSO apps, assignments and audit events.', href: '/identity', icon: 'shield', color: '#2c3e50', tag: 'SSO' },
 ];
@@ -81,6 +84,9 @@ export default function OverviewPage() {
     docs: { value: `${data.docs.pageCount} pages`, label: 'across 4 spaces' },
     itsm: { value: `${data.itsm.summary.open} open`, label: `${data.itsm.summary.slaBreachedCount} SLA breach${data.itsm.summary.slaBreachedCount === 1 ? '' : 'es'} · ${data.itsm.myOpenTickets.length} assigned to you`, tone: data.itsm.summary.slaBreached ? 'red' : undefined },
     people: { value: `${data.people.pendingApprovals.length} approvals`, label: `${data.people.outToday.length} out of office today`, tone: data.people.pendingApprovals.length ? 'amber' : undefined },
+    training: { value: `${data.training?.courses?.total ?? 0} courses`, label: `${data.training?.enrollments?.completed ?? 0} completed · ${data.training?.enrollments?.completionRate ?? 0}% completion` },
+    rooms: { value: `${data.rooms?.rooms?.active ?? 0} rooms`, label: `${data.rooms?.today?.bookings ?? 0} bookings today · ${data.rooms?.today?.utilization ?? 0}% slots used` },
+    competency: { value: `${data.competency?.assessments?.finalized ?? 0}/${data.competency?.assessments?.total ?? 0} finalized`, label: `avg score ${data.competency?.assessments?.avgOverallScore ?? '—'} · ${data.competency?.competencies?.active ?? 0} competencies` },
     crm: { value: fmtMoney(data.crm.openPipeline.totalAmount), label: `open pipeline · ${data.crm.openPipeline.count} deals` },
     identity: { value: `${data.identity.activeUsers} active`, label: `${data.identity.groups} groups · ${data.identity.apps} apps` },
   };
@@ -262,7 +268,7 @@ export default function OverviewPage() {
               <Link href="/mcp" className="small strong">MCP Console</Link>
             </div>
             <div className="card-body">
-              <p className="small muted" style={{ marginBottom: 10 }}>Every system on this page is exposed to AI agents through one MCP endpoint (Streamable HTTP, JSON-RPC 2.0) with 119 tools, plus a matching REST API.</p>
+              <p className="small muted" style={{ marginBottom: 10 }}>Every system on this page is exposed to AI agents through one MCP endpoint (Streamable HTTP, JSON-RPC 2.0) with 166 tools, plus a matching REST API.</p>
               <div className="endpoint-box"><span style={{ color: '#ffb84d' }}>POST</span> {typeof window !== 'undefined' ? window.location.origin : ''}/api/mcp</div>
               <div className="row wrap mt-12" style={{ gap: 6 }}>
                 <Badge tone="green" dot>Stateless Streamable HTTP</Badge>
@@ -308,6 +314,30 @@ export default function OverviewPage() {
                   <div className="grow">
                     <div className="strong" style={{ fontWeight: 600, fontSize: 13 }}>{p.title}</div>
                     <div className="small muted">{p.spaceName} · updated {fmtRelative(p.updatedAt)}</div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card-header"><div className="card-title"><Icon name="award" size={16} style={{ color: '#b45309' }} /> Learning &amp; growth</div><Link href="/training" className="small strong">Open Training</Link></div>
+            <div className="card-body flush">
+              {(data.training?.upcomingClasses || []).slice(0, 4).map((c: any) => (
+                <Link key={c.id} href="/training" className="dash-item" style={{ color: 'inherit', textDecoration: 'none', alignItems: 'center' }}>
+                  <Badge tone={c.status === 'ongoing' ? 'blue' : c.status === 'completed' ? 'green' : 'gray'}>{c.status}</Badge>
+                  <div className="grow">
+                    <div className="strong" style={{ fontWeight: 600, fontSize: 13 }}>{c.name}</div>
+                    <div className="small muted">{c.courseCode} · {c.traineeCount}/{c.maxSeats} trainees · {c.masterTrainerName} &amp; {c.trainerOfficerName}</div>
+                  </div>
+                </Link>
+              ))}
+              {(data.competency?.recentFinalized || []).slice(0, 3).map((a: any) => (
+                <Link key={`cp-${a.id}`} href="/competency" className="dash-item" style={{ color: 'inherit', textDecoration: 'none', alignItems: 'center' }}>
+                  <span className="pill">{a.period}</span>
+                  <div className="grow">
+                    <div className="strong" style={{ fontWeight: 600, fontSize: 13 }}>{a.employeeName} — {a.overallLevel}</div>
+                    <div className="small muted">{a.department} · score {a.overallScore}/5 · {a.reviewType}</div>
                   </div>
                 </Link>
               ))}

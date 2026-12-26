@@ -1,8 +1,8 @@
-# Hướng dẫn sử dụng MCP — Acme Enterprise Mock Suite v1.1.1
+# Hướng dẫn sử dụng MCP — Acme Enterprise Mock Suite v1.2.0
 
 > **Đối tượng:** kỹ sư tích hợp AI agent, người viết prompt, QA và quản trị viên hệ thống mock.
-> **Phạm vi:** xác thực bằng Bearer API key, cách kết nối, khám phá và gọi 119 MCP tools của bộ mock enterprise (Mail, Jira, SharePoint, Calendar + Teams, Slack, Confluence, ServiceNow, Workday, Salesforce, Okta) trên endpoint `/api/mcp`.
-> **Phiên bản:** 1.1.1 · Next.js 16 · SQLite mặc định (`node:sqlite`) hoặc PostgreSQL 16 · MCP protocol `2025-06-18` (tương thích `2025-03-26`, `2024-11-05`).
+> **Phạm vi:** xác thực bằng Bearer API key, cách kết nối, khám phá và gọi 166 MCP tools của bộ mock enterprise (Mail, Jira, SharePoint, Calendar + Teams, Slack, Confluence, ServiceNow, Workday, Training, Room Booking, Competency, Salesforce, Okta) trên endpoint `/api/mcp`.
+> **Phiên bản:** 1.2.0 · Next.js 16 · SQLite mặc định (`node:sqlite`) hoặc PostgreSQL 16 · MCP protocol `2025-06-18` (tương thích `2025-03-26`, `2024-11-05`).
 > **Bắt buộc từ v1.1.0:** mọi request tới `/api/mcp` và REST API phải gửi kèm `Authorization: Bearer <api-key>` (xem mục 2).
 
 ---
@@ -16,7 +16,7 @@
 | Transport | Streamable HTTP — **stateless** (không cần `Mcp-Session-Id`, không có SSE stream) |
 | Định dạng | JSON-RPC 2.0 (`POST`), hỗ trợ batch; `GET` trả `405` |
 | Xác thực | **Bearer API key bắt buộc** (`Authorization: Bearer <api-key>`, hoặc `X-API-Key`) — key có owner, scopes, trạng thái active/revoked, expires_at; xem mục 2 |
-| Số tool | **119** tools / 13 nhóm |
+| Số tool | **166** tools / 16 nhóm |
 | Kiểu trả về | `content[0].text` (JSON pretty-printed) + `structuredContent` (khi kết quả là object) |
 | Dữ liệu | **SQLite mặc định** (`~/.mock-mcp/mock-mcp.db`, zero-config) hoặc **PostgreSQL** (`DATABASE_URL=postgresql://…`) — dùng chung với UI và REST API, hành vi giống hệt nhau |
 | UI console | `http://localhost:3050/mcp` (catalog, cấu hình mẫu, playground) |
@@ -48,7 +48,7 @@ Authorization: Bearer acme_live_fa_7Hq2Lm9Xr4Tz8Kp3Wv6Nc1Bd5Gs0Jy
 | Tên | Raw key | Owner (acting user mặc định) | Scopes | Trạng thái |
 |---|---|---|---|---|
 | Full access — demo | `acme_live_fa_7Hq2Lm9Xr4Tz8Kp3Wv6Nc1Bd5Gs0Jy` | alex.chen@acme.com (CTO) | `*` (tất cả + quản lý key) | active |
-| Read-only analyst — demo | `acme_live_ro_3Bn8Vc2Mx6Qa1Zs9Lp4Tf7Hd0Kr5Wu` | priya.sharma@acme.com (VP Engineering) | `workspace:read`, `directory:read`, `mail:read`, `jira:read`, `sharepoint:read`, `calendar:read`, `teams:read`, `chat:read`, `docs:read`, `itsm:read`, `people:read`, `crm:read`, `identity:read` | active |
+| Read-only analyst — demo | `acme_live_ro_3Bn8Vc2Mx6Qa1Zs9Lp4Tf7Hd0Kr5Wu` | priya.sharma@acme.com (VP Engineering) | `workspace:read`, `directory:read`, `mail:read`, `jira:read`, `sharepoint:read`, `calendar:read`, `teams:read`, `chat:read`, `docs:read`, `itsm:read`, `people:read`, `crm:read`, `identity:read`, `training:read`, `rooms:read`, `competency:read` | active |
 | Sales assistant — demo | `acme_live_sa_9Kd4Wm1Pz7Xc3Vb8Nq2Lr6Tf5Hj0Gs` | james.wilson@acme.com (Director of Sales) | `workspace:*`, `directory:*`, `mail:*`, `calendar:*`, `teams:*`, `chat:*`, `crm:*`, `sharepoint:read`, `docs:read` | active |
 | Legacy reporting bot | `acme_live_rv_5Tz1Qp8Lm3Xc6Vb2Nq9Kr4Hd7Ws0Jy` | david.okafor@acme.com | `workspace:read`, `directory:read`, `itsm:read`, `crm:read` | revoked → **401** |
 | CI pipeline | `acme_live_ex_2Mp6Tk9Wc3Zx7Vb1Nq5Lr8Hd4Gs0Jy` | david.okafor@acme.com | `workspace:read`, `directory:read`, `jira:read`, `itsm:*` | expired → **401** |
@@ -65,11 +65,11 @@ Authorization: Bearer acme_live_fa_7Hq2Lm9Xr4Tz8Kp3Wv6Nc1Bd5Gs0Jy
 | `*` | Toàn bộ quyền, bao gồm quản lý API key |
 | `admin` | Chỉ quản lý API key (`/api/keys`) |
 
-`<system>`: `workspace`, `directory`, `mail`, `jira`, `sharepoint`, `calendar`, `teams`, `chat`, `docs`, `itsm`, `people`, `crm`, `identity`.
+`<system>`: `workspace`, `directory`, `mail`, `jira`, `sharepoint`, `calendar`, `teams`, `chat`, `docs`, `itsm`, `people`, `crm`, `identity`, `training`, `rooms`, `competency`. (16 system — key Read-only có 16 scope `*:read` và thấy **80 tool** chỉ đọc.)
 
-Ánh xạ nhóm MCP tool → system: Workspace→`workspace`, Directory→`directory`, Mail→`mail`, Jira→`jira`, SharePoint→`sharepoint`, Calendar→`calendar`, Teams→`teams`, Slack→`chat`, Confluence→`docs`, ServiceNow→`itsm`, Workday→`people`, Salesforce→`crm`, Okta→`identity`.
+Ánh xạ nhóm MCP tool → system: Workspace→`workspace`, Directory→`directory`, Mail→`mail`, Jira→`jira`, SharePoint→`sharepoint`, Calendar→`calendar`, Teams→`teams`, Rooms→`rooms`, Slack→`chat`, Confluence→`docs`, ServiceNow→`itsm`, Workday→`people`, Training→`training`, Competency→`competency`, Salesforce→`crm`, Okta→`identity`.
 
-Ví dụ: `mail_send_email` cần `mail:write`; `mail_list_messages` cần `mail:read`; key chỉ có `jira:read, jira:write` sẽ thấy đúng **12 tool** Jira trong `tools/list`; key Sales assistant thấy **65 tool** (không có Jira/Okta, SharePoint/Confluence chỉ đọc).
+Ví dụ: `mail_send_email` cần `mail:write`; `mail_list_messages` cần `mail:read`; key chỉ có `jira:read, jira:write` sẽ thấy đúng **12 tool** Jira trong `tools/list`; key Sales assistant thấy **65 tool** (không có Jira/Okta/Training/Rooms/Competency, SharePoint/Confluence chỉ đọc); key Read-only thấy **80 tool** chỉ đọc.
 
 ### 2.4. Hành vi khi xác thực thất bại
 
@@ -310,7 +310,7 @@ Mỗi tool cần biết "ai" đang gửi mail / tạo issue / tổ chức họp.
 0. Mọi request gửi kèm header:  Authorization: Bearer <api-key>
 1. POST initialize              → nhận protocolVersion, capabilities, instructions (kèm thông tin key + scopes)
 2. POST notifications/initialized (notification, 202)
-3. POST tools/list              → danh sách tool + inputSchema, ĐÃ LỌC theo scopes của key (tối đa 119 với key "*")
+3. POST tools/list              → danh sách tool + inputSchema, ĐÃ LỌC theo scopes của key (tối đa 166 với key "*")
 4. POST tools/call {name, arguments}
 ```
 
@@ -355,11 +355,11 @@ Mỗi tool trong `tools/list` có `annotations`:
 
 ### Tool playground trên web
 
-Đăng nhập UI bằng API key (xem mục 2.6), mở `http://localhost:3050/mcp` → chọn tool trong **Tool playground** (form được sinh tự động từ JSON Schema) → **Run** → xem `Success`/`isError`, JSON phản hồi và envelope request. Có thể bấm **Try it** ở bất kỳ tool nào trong catalog để nạp sẵn vào playground. Đây là cách nhanh nhất để kiểm chứng tool trước khi đưa vào agent. Catalog hiển thị đầy đủ 119 tool kèm scope yêu cầu (`jira:read`, `mail:write`, …); playground gọi MCP bằng chính key đang đăng nhập, nên nếu key thiếu scope, tool sẽ trả `isError` với thông báo `Forbidden ... lacks required scope`.
+Đăng nhập UI bằng API key (xem mục 2.6), mở `http://localhost:3050/mcp` → chọn tool trong **Tool playground** (form được sinh tự động từ JSON Schema) → **Run** → xem `Success`/`isError`, JSON phản hồi và envelope request. Có thể bấm **Try it** ở bất kỳ tool nào trong catalog để nạp sẵn vào playground. Đây là cách nhanh nhất để kiểm chứng tool trước khi đưa vào agent. Catalog hiển thị đầy đủ 166 tool kèm scope yêu cầu (`jira:read`, `mail:write`, …); playground gọi MCP bằng chính key đang đăng nhập, nên nếu key thiếu scope, tool sẽ trả `isError` với thông báo `Forbidden ... lacks required scope`.
 
 ---
 
-## 6. Danh sách 119 MCP tools
+## 6. Danh sách 166 MCP tools
 
 Ký hiệu: *(read-only)* = chỉ đọc; *(destructive)* = thao tác xoá/huỷ. Các tool còn lại là ghi (tạo/cập nhật).
 
@@ -372,13 +372,16 @@ Ký hiệu: *(read-only)* = chỉ đọc; *(destructive)* = thao tác xoá/huỷ
 | SharePoint | 16 | `/sharepoint` |
 | Calendar | 8 | `/calendar` |
 | Teams | 2 | `/calendar`, `/teams/<code>` |
+| Rooms | 11 | `/rooms` |
 | Slack | 11 | `/slack` |
 | Confluence | 11 | `/confluence` |
 | ServiceNow | 8 | `/servicenow` |
 | Workday | 7 | `/workday` |
+| Training | 24 | `/training` |
+| Competency | 12 | `/competency` |
 | Salesforce | 15 | `/salesforce` |
 | Okta | 14 | `/identity` |
-| **Tổng** | **119** | |
+| **Tổng** | **166** | |
 
 ### Workspace (2)
 - `workspace_digest` *(read-only)* — Daily briefing for a user
@@ -447,6 +450,19 @@ Ký hiệu: *(read-only)* = chỉ đọc; *(destructive)* = thao tác xoá/huỷ
 - `teams_list_meeting_chat` *(read-only)* — Read Teams meeting chat
 - `teams_send_meeting_chat` — Post a message in a Teams meeting chat
 
+### Rooms (11)
+- `rooms_summary` *(read-only)* — Room booking dashboard summary
+- `rooms_list` *(read-only)* — List meeting rooms
+- `rooms_get` *(read-only)* — Get a room with upcoming bookings
+- `rooms_create` — Create a meeting room
+- `rooms_update` — Update a meeting room
+- `rooms_delete` *(destructive)* — Delete a meeting room
+- `rooms_availability` *(read-only)* — Room availability on a date (30-minute slots)
+- `rooms_list_bookings` *(read-only)* — List room bookings
+- `rooms_create_booking` — Book a meeting room
+- `rooms_update_booking` — Reschedule or edit a booking
+- `rooms_cancel_booking` *(destructive)* — Cancel a booking
+
 ### Slack (11)
 - `chat_list_channels` *(read-only)* — List Slack-style channels
 - `chat_list_members` *(read-only)* — List channel members
@@ -491,6 +507,46 @@ Ký hiệu: *(read-only)* = chỉ đọc; *(destructive)* = thao tác xoá/huỷ
 - `people_list_time_off` *(read-only)* — List time-off requests
 - `people_decide_time_off` — Approve or reject a time-off request
 - `people_who_is_out` *(read-only)* — Who is out of office
+
+### Training (24)
+- `training_summary` *(read-only)* — Training dashboard summary
+- `training_list_courses` *(read-only)* — List training courses
+- `training_get_course` *(read-only)* — Get a course with its exams and classes
+- `training_create_course` — Create a training course
+- `training_update_course` — Update a course
+- `training_delete_course` *(destructive)* — Delete a course
+- `training_list_exams` *(read-only)* — List the exams of a course
+- `training_create_exam` — Add an exam to a course
+- `training_update_exam` — Update an exam
+- `training_delete_exam` *(destructive)* — Delete an exam
+- `training_list_classes` *(read-only)* — List training classes
+- `training_get_class` *(read-only)* — Get a class with trainers, trainees and results
+- `training_create_class` — Create a class (with Master Trainer + Trainer Officer)
+- `training_update_class` — Update a class
+- `training_delete_class` *(destructive)* — Delete a class
+- `training_add_trainee` — Enroll a trainee in a class
+- `training_remove_trainee` *(destructive)* — Remove a trainee from a class
+- `training_record_exam_result` — Record an exam result for a trainee
+- `training_list_exam_results` *(read-only)* — List exam results
+- `training_get_class_progress` *(read-only)* — Class progress matrix
+- `training_get_transcript` *(read-only)* — Training transcript for an employee
+- `training_list_trainers` *(read-only)* — List trainers (Master Trainers & Trainer Officers)
+- `training_upsert_trainer` — Register or update a trainer
+- `training_delete_trainer` *(destructive)* — Remove a trainer profile
+
+### Competency (12)
+- `competency_summary` *(read-only)* — Competency assessment dashboard summary
+- `competency_list_competencies` *(read-only)* — List the competency framework
+- `competency_create_competency` — Create a competency
+- `competency_update_competency` — Update a competency
+- `competency_list_assessments` *(read-only)* — List competency assessments
+- `competency_get_assessment` *(read-only)* — Get a competency assessment in detail
+- `competency_create_assessment` — Start a competency assessment for an employee
+- `competency_submit_self_assessment` — Submit the employee self-assessment
+- `competency_submit_manager_review` — Submit the manager review
+- `competency_finalize_assessment` — Finalize a competency assessment (optional calibration)
+- `competency_delete_assessment` *(destructive)* — Delete a draft assessment
+- `competency_employee_profile` *(read-only)* — Employee competency profile & history
 
 ### Salesforce (15)
 - `crm_pipeline_summary` *(read-only)* — Sales pipeline summary
@@ -755,6 +811,89 @@ Trả về kết quả từ mail (hộp thư default actor), Jira, SharePoint, C
 
 ---
 
+### 7.9. Nghiệp vụ đào tạo (Training)
+
+```json
+// 1) Tạo khoá học cho fresher — tự động có Final Exam mặc định (weight 100, pass 70)
+{"jsonrpc":"2.0","id":70,"method":"tools/call","params":{"name":"training_create_course","arguments":{
+  "code":"FR-104","title":"Fresher Bootcamp — Cloud Fundamentals","audience":"fresher","category":"Engineering","durationHours":40
+}}}
+
+// 2) Thêm quiz vào khoá (tổng weight nên = 100)
+{"jsonrpc":"2.0","id":71,"method":"tools/call","params":{"name":"training_create_exam","arguments":{
+  "course":"FR-104","title":"Cloud Basics Quiz","kind":"quiz","weight":20,"passScore":60,"durationMinutes":30
+}}}
+
+// 3) Mở lớp: bắt buộc 1 Master Trainer + 1 Trainer Officer (2 người khác nhau)
+{"jsonrpc":"2.0","id":72,"method":"tools/call","params":{"name":"training_create_class","arguments":{
+  "course":"FR-104","code":"FR-104-2027-02","name":"Fresher Cloud — Cohort 2027-02",
+  "startDate":"2027-02-01","endDate":"2027-03-01","mode":"hybrid","location":"Singapore HQ — L12",
+  "masterTrainer":"priya.sharma@acme.com","trainerOfficer":"emily.zhang@acme.com","maxSeats":20
+}}}
+
+// 4) Ghi danh học viên (traineeType suy ra từ job title và phải khớp audience của khoá)
+{"jsonrpc":"2.0","id":73,"method":"tools/call","params":{"name":"training_add_trainee","arguments":{
+  "classId":9,"email":"ethan.wright@acme.com"
+}}}
+
+// 5) Ghi điểm thi — trượt thì ghi lại (attempt_no tự tăng); đậu tất cả exam → completed + certificate ACME-YYYY-<COURSE>-<id>
+{"jsonrpc":"2.0","id":74,"method":"tools/call","params":{"name":"training_record_exam_result","arguments":{
+  "examId":30,"classId":9,"traineeEmail":"ethan.wright@acme.com","score":85,"gradedBy":"emily.zhang@acme.com"
+}}}
+```
+
+Quy tắc nghiệp vụ: mỗi khoá học có ≥ 1 exam và ≥ 1 final exam (không xoá exam cuối cùng / không đổi kind của final exam duy nhất); lớp có Master Trainer + Trainer Officer; sức chứa `maxSeats`; kết quả pass/fail suy ra từ `passScore`; học viên đậu mọi exam → trạng thái `completed`, `completedAt` và `certificateNo`. Xem `training_get_transcript` để lấy toàn bộ lịch sử học tập của nhân viên.
+
+### 7.10. Đặt phòng họp (Room Booking)
+
+```json
+// 1) Xem phòng trống theo block 30 phút trong ngày
+{"jsonrpc":"2.0","id":80,"method":"tools/call","params":{"name":"rooms_availability","arguments":{
+  "date":"2026-12-28","minCapacity":6,"amenities":["tv"]
+}}}
+
+// 2) Tạo phòng mới — giờ mở/đóng phải tròn 30 phút (ví dụ 08:30–11:00 = 5 block/ngày)
+{"jsonrpc":"2.0","id":81,"method":"tools/call","params":{"name":"rooms_create","arguments":{
+  "name":"Garden","location":"Singapore HQ — L12","capacity":8,"openTime":"08:30","closeTime":"11:00",
+  "amenities":["tv","whiteboard"]
+}}}
+
+// 3) Đặt phòng cho một account, kèm danh sách người tham dự (tổng ≤ capacity)
+{"jsonrpc":"2.0","id":82,"method":"tools/call","params":{"name":"rooms_create_booking","arguments":{
+  "room":"Garden","title":"Sprint planning","date":"2026-12-28","startTime":"08:30","endTime":"10:00",
+  "organizer":"alex.chen@acme.com","attendees":["priya.sharma@acme.com","marcus.johnson@acme.com"],
+  "purpose":"Chốt scope sprint 14"
+}}}
+```
+
+Quy tắc: giờ mở/đóng và giờ đặt phòng phải nằm trên lưới 30 phút; booking phải nằm trong giờ mở cửa của phòng; không chồng lấn booking `confirmed` khác cùng phòng/ngày; không đặt ngày quá khứ; organizer (account) và attendees phải là user trong directory dùng chung; số người tham dự (organizer + attendees) ≤ `capacity`; huỷ booking mở lại slot; đổi giờ/capacity/status phòng bị từ chối nếu xung đột booking sắp tới; phòng đã có lịch sử booking thì chuyển `inactive` thay vì xoá.
+
+### 7.11. Đánh giá năng lực nhân viên (Competency)
+
+```json
+// 1) Tạo assessment (reviewer mặc định = manager của nhân viên; item lấy theo job family + "all")
+{"jsonrpc":"2.0","id":90,"method":"tools/call","params":{"name":"competency_create_assessment","arguments":{
+  "employeeEmail":"olivia.brown@acme.com","period":"2027-H1","reviewType":"probation","dueDate":"2027-01-31"
+}}}
+
+// 2) Nhân viên tự đánh giá tất cả competency (1–5)
+{"jsonrpc":"2.0","id":91,"method":"tools/call","params":{"name":"competency_submit_self_assessment","arguments":{
+  "assessmentId":12,"ratings":[{"competencyCode":"CORE-COMM","rating":4},{"competencyCode":"TECH-DATA","rating":2}]
+}}}
+
+// 3) Manager review — chấm điểm, ghi strengths/gaps/developmentPlan
+{"jsonrpc":"2.0","id":92,"method":"tools/call","params":{"name":"competency_submit_manager_review","arguments":{
+  "assessmentId":12,"ratings":[...],"strengths":"Giao tiếp tốt","gaps":"Thiếu SQL","developmentPlan":"Học FR-103"
+}}}
+
+// 4) Finalize (có thể truyền calibration để điều chỉnh) → tính điểm có trọng số, level, đề xuất khoá học
+{"jsonrpc":"2.0","id":93,"method":"tools/call","params":{"name":"competency_finalize_assessment","arguments":{
+  "assessmentId":12,"calibration":[{"competencyCode":"TECH-DATA","rating":2}]
+}}}
+```
+
+Quy trình: `draft → self_submitted → manager_reviewed → finalized`; thang điểm 1–5 với nhãn mức: < 2 Needs Improvement, < 3 Developing, < 3.75 Proficient, < 4.5 Strong, ≥ 4.5 Outstanding. Điểm tổng là trung bình có trọng số của `finalRating * weight`. Item có `finalRating < targetLevel` được gợi ý khoá học đào tạo từ `trn_courses` theo `courseCodes` của competency. Xem lịch sử & hồ sơ kỹ năng qua `competency_employee_profile`.
+
 ## 8. Gợi ý prompt cho agent
 
 - *"Cho tôi daily briefing của Alex Chen hôm nay, sau đó soạn nháp trả lời 2 email quan trọng nhất (chỉ lưu draft, chưa gửi)."*
@@ -774,13 +913,13 @@ Trả về kết quả từ mail (hộp thư default actor), Jira, SharePoint, C
 | `401 Unauthorized: missing API key` | Client chưa gửi header `Authorization: Bearer <key>`. Thêm header vào cấu hình MCP client, hoặc `MCP_API_KEY` cho stdio bridge. |
 | `401 invalid_key` / `key_revoked` / `key_expired` | Key sai, đã bị thu hồi hoặc hết hạn. Dùng demo key ở mục 2.2 hoặc tạo key mới ở `/api-keys` (cần key có scope `admin`). |
 | `403 insufficient_scope` / MCP `Forbidden: ... lacks required scope` | Key thiếu scope (ví dụ key Read-only gọi `mail_send_email` cần `mail:write`). Dùng key rộng hơn hoặc tạo key có scope cần thiết. |
-| `tools/list` chỉ trả về một phần tool | Đúng thiết kế: danh sách được lọc theo scope của key. Key `*` thấy đủ 119 tool; key Read-only thấy 60 tool chỉ đọc; key Sales assistant thấy 65 tool. |
+| `tools/list` chỉ trả về một phần tool | Đúng thiết kế: danh sách được lọc theo scope của key. Key `*` thấy đủ 166 tool; key Read-only thấy 80 tool chỉ đọc; key Sales assistant thấy 65 tool. |
 | UI hiện màn hình “Sign in with an API key” | UI yêu cầu key. Bấm 1 trong 3 demo key hoặc dán key đã tạo. Key lưu trong `localStorage` + cookie `acme_api_key`; bấm **Sign out** để xoá. |
 | Trang API Keys báo “Key management requires the admin scope” | Key đang đăng nhập không có `*` hoặc `admin` (ví dụ key Read-only). Đăng xuất và đăng nhập bằng key Full access. |
 | Link tải file SharePoint trả 401 | Link tải trực tiếp dựa vào cookie `acme_api_key` do UI thiết lập sau khi đăng nhập; nếu gọi bằng curl hãy gửi `Authorization: Bearer <key>`. |
 | `GET /api/mcp` trả 405 | Đúng thiết kế: endpoint chỉ nhận `POST` (không hỗ trợ SSE stream). Client phải dùng Streamable HTTP hoặc stdio bridge. |
 | Client báo không đọc được SSE | Một số client gửi `Accept: text/event-stream` và chờ stream; server trả `application/json` trực tiếp. Nếu client không chấp nhận, dùng stdio bridge. |
-| `Unknown tool "..."` (-32602) | Sai tên tool; gọi `tools/list` để lấy danh sách mới nhất (119 tool). |
+| `Unknown tool "..."` (-32602) | Sai tên tool; gọi `tools/list` để lấy danh sách mới nhất (166 tool). |
 | `Unknown user "..."` (isError) | Email không có trong directory; dùng `directory_list_users` / `directory_find_user`. |
 | `isError: true` khi chuyển trạng thái Jira | Sai workflow — xem bảng transition ở mục 6.1. |
 | `403` / `Only the organizer can ...` | Truyền đúng `actor` là organizer của event (hoặc default actor nếu organizer là Alex). |
@@ -829,8 +968,11 @@ Mỗi hệ thống có REST API cùng chức năng với MCP (dùng bởi UI). C
 | Workday | `/api/people/*` | `GET /api/people/employees` · `POST /api/people/time-off` · `POST /api/people/time-off/:id/decision` · `GET /api/people/who-is-out` |
 | Salesforce | `/api/crm/*` | `GET /api/crm/summary` · `GET /api/crm/opportunities?openOnly=1` · `PATCH /api/crm/opportunities/:id` · `POST /api/crm/leads` |
 | Okta | `/api/identity/*` | `GET /api/identity/users` · `POST /api/identity/groups/:name/members` · `POST /api/identity/apps/:app/assignments` · `GET /api/identity/events` |
+| Training | `/api/training/*` | `GET /api/training/summary` · `GET /api/training/courses?audience=fresher` · `POST /api/training/courses` · `POST /api/training/courses/:code/exams` · `POST /api/training/classes` · `POST /api/training/classes/:id/trainees` · `POST /api/training/results` · `GET /api/training/transcripts/:email` |
+| Room Booking | `/api/rooms/*` | `GET /api/rooms` · `POST /api/rooms/rooms` · `GET /api/rooms/availability?date=YYYY-MM-DD` · `GET /api/rooms/bookings?date=YYYY-MM-DD` · `POST /api/rooms/bookings` · `PATCH/DELETE /api/rooms/bookings/:id` |
+| Competency | `/api/competency/*` | `GET /api/competency/summary` · `GET /api/competency/competencies` · `GET /api/competency/assessments` · `POST /api/competency/assessments` · `POST /api/competency/assessments/:id/self` · `POST /api/competency/assessments/:id/manager-review` · `POST /api/competency/assessments/:id/finalize` · `GET /api/competency/employees/:email/profile` |
 
-**UI routes:** `/` (Overview), `/mail`, `/jira`, `/sharepoint`, `/calendar`, `/teams/<meetingCode>`, `/slack`, `/confluence`, `/servicenow`, `/workday`, `/salesforce`, `/identity`, `/mcp` (MCP Console).
+**UI routes:** `/` (Overview), `/mail`, `/jira`, `/sharepoint`, `/calendar`, `/rooms`, `/teams/<meetingCode>`, `/slack`, `/confluence`, `/servicenow`, `/workday`, `/training`, `/competency`, `/salesforce`, `/identity`, `/mcp` (MCP Console), `/api-keys` (API Keys).
 
 **Xác thực REST:** mọi endpoint dưới `/api/*` (trừ thông báo `GET /api/mcp`) yêu cầu `Authorization: Bearer <api-key>` (hoặc `X-API-Key`). Quyền theo phương thức: `GET` cần `<system>:read`, `POST/PATCH/PUT/DELETE` cần `<system>:write`; `/api/keys` và `/api/auth/me` cần scope `admin` (riêng `/api/auth/me` chỉ cần key hợp lệ). `/api/users` thuộc system `directory`, `/api/dashboard` thuộc `workspace`.
 

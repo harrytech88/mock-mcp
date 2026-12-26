@@ -1,12 +1,12 @@
 # Acme Enterprise Mock Suite
 
-Bộ mock các hệ thống enterprise phổ biến (Mail/Outlook, Jira, SharePoint, Calendar + Microsoft Teams, Slack, Confluence, ServiceNow, Workday, Salesforce, Okta) trong **một dự án Next.js duy nhất**, giao diện theo phong cách **AWS Console**, kèm **REST API** và **MCP server** (Streamable HTTP) để AI agent thao tác trực tiếp trên cùng một nguồn dữ liệu với UI.
+Bộ mock các hệ thống enterprise phổ biến (Mail/Outlook, Jira, SharePoint, Calendar + Microsoft Teams, Slack, Confluence, ServiceNow, Workday, Salesforce, Okta, **Training/LMS**, **Meeting Room Booking**, **Employee Competency**) trong **một dự án Next.js duy nhất**, giao diện theo phong cách **AWS Console**, kèm **REST API** và **MCP server** (Streamable HTTP) để AI agent thao tác trực tiếp trên cùng một nguồn dữ liệu với UI.
 
 **Lưu trữ:** **SQLite là mặc định** (zero-config, file `~/.mock-mcp/mock-mcp.db` — không cần cài database server) và **PostgreSQL vẫn được hỗ trợ đầy đủ** qua `DATABASE_URL=postgresql://…`. Toàn bộ REST API và MCP endpoint được bảo vệ bằng **Bearer API key** (lưu dạng hash SHA-256, có owner, scopes, thời hạn, thu hồi và audit usage) — mô phỏng cách hệ thống enterprise thực tế xác thực tích hợp.
 
 > Tài liệu liên quan:
 > - **Hướng dẫn sử dụng MCP (chi tiết, tiếng Việt):** [`docs/MCP_USAGE.md`](docs/MCP_USAGE.md)
-> - **Release notes (v1.1.1, v1.1.0, v1.0.0):** [`docs/RELEASE_NOTES.md`](docs/RELEASE_NOTES.md)
+> - **Release notes (v1.2.0, v1.1.1, v1.1.0, v1.0.0):** [`docs/RELEASE_NOTES.md`](docs/RELEASE_NOTES.md)
 
 ---
 
@@ -14,24 +14,25 @@ Bộ mock các hệ thống enterprise phổ biến (Mail/Outlook, Jira, SharePo
 
 | Hạng mục | Trạng thái |
 |---|---|
-| Phiên bản | **v1.1.1** (2026-12-23) — ổn định, sẵn sàng demo |
-| Build | `npm run build` pass — 14 trang UI + 15 route API (Next.js 16.5) |
+| Phiên bản | **v1.2.0** (2026-12-26) — thêm Training, Room Booking, Competency (chưa publish PyPI; bản PyPI mới nhất là 1.1.1) |
+| Build | `npm run build` pass — 17 trang UI + 18 route API (Next.js 16.5) |
 | TypeScript | `npm run typecheck` pass (strict) |
-| Smoke test HTTP end-to-end | `npm run smoke` — **215/215 checks pass** trên **cả SQLite (mặc định) và PostgreSQL** |
-| Kiểm thử tương tác UI | **51/51 thao tác pass**, 0 lỗi console (Chrome headless) — chạy trên SQLite mặc định |
-| MCP server | 119 tools / 13 nhóm · protocol `2025-06-18` (tương thích `2025-03-26`, `2024-11-05`) · stdio bridge kèm theo |
-| Xác thực | Bearer API key bắt buộc cho REST + MCP · 5 key mẫu trong seed · quản lý tại `/api-keys` |
-| Cơ sở dữ liệu | **SQLite mặc định** (`~/.mock-mcp/mock-mcp.db`, zero-config) · **PostgreSQL tùy chọn** (`DATABASE_URL`) — 36 bảng, cùng schema logic · seed sạch bằng `npm run db:reset` |
+| Smoke test HTTP end-to-end | `npm run smoke` — **301/301 checks pass** trên **cả SQLite (mặc định) và PostgreSQL** |
+| Kiểm thử tương tác UI | **33/33 thao tác pass**, 0 lỗi console (Chrome headless — Training, Room Booking, Competency, dashboard) — chạy trên SQLite mặc định |
+| MCP server | 166 tools / 16 nhóm · protocol `2025-06-18` (tương thích `2025-03-26`, `2024-11-05`) · stdio bridge kèm theo |
+| Xác thực | Bearer API key bắt buộc cho REST + MCP · 16 system scopes (`…, training, rooms, competency`) · 5 key mẫu trong seed · quản lý tại `/api-keys` |
+| Cơ sở dữ liệu | **SQLite mặc định** (`~/.mock-mcp/mock-mcp.db`, zero-config) · **PostgreSQL tùy chọn** (`DATABASE_URL`) — 47 bảng, cùng schema logic · seed sạch bằng `npm run db:reset` |
 | UI đang chạy | http://localhost:3050 (bản production build) |
-| Phân phối | **Đã publish lên PyPI: [`mock-mcp` 1.1.1](https://pypi.org/project/mock-mcp/)** (wheel ~4 MB, đóng gói sẵn Next.js standalone + CLI Python) — `pip install mock-mcp && mock-mcp serve`; tự động hoá bởi `.github/workflows/publish-pypi.yml` (CI test matrix SQLite + PostgreSQL trước khi publish) |
+| Phân phối | Mã nguồn git (v1.2.0) · **PyPI đã publish [`mock-mcp` 1.1.1](https://pypi.org/project/mock-mcp/)** — `pip install mock-mcp && mock-mcp serve`; v1.2.0 đóng gói & kiểm thử cục bộ bằng `npm run package:py`, publish qua tag `v*` bởi `.github/workflows/publish-pypi.yml` (CI test matrix SQLite + PostgreSQL) |
 
 **Thay đổi gần nhất**
 
+- **v1.2.0** — Thêm **3 hệ thống enterprise mới** dùng chung directory nhân viên (`users`): (1) **Training management** (`/training`, `/api/training/*`, 24 MCP tools) — khoá học cho **Fresher / OJT / Employee**, mỗi khoá có ≥ 1 exam và ≥ 1 final exam, lớp có **Master Trainer + Trainer Officer** + học viên, ghi điểm thi/retake, tự động cấp chứng chỉ khi đậu tất cả exam; (2) **Meeting room booking** (`/rooms`, `/api/rooms/*`, 11 MCP tools) — phòng có tên, số ghế tối đa, giờ mở/đóng trên lưới **30 phút** (ví dụ 08:30–11:00), booking thuộc về một account + danh sách người tham dự, chống trùng lịch, kiểm tra giờ mở cửa & sức chứa; (3) **Employee competency assessment** (`/competency`, `/api/competency/*`, 12 MCP tools) — khung năng lực, quy trình `draft → self_submitted → manager_reviewed → finalized`, thang 1–5, điểm có trọng số, gap analysis và gợi ý khoá học đào tạo. Tổng **166 MCP tools / 16 nhóm**, **16 system scopes** (`training`, `rooms`, `competency`), **47 bảng** (SQLite + PostgreSQL), dashboard + sidebar + seed + 301 smoke checks + 33 UI checks. Chi tiết: [`docs/RELEASE_NOTES.md`](docs/RELEASE_NOTES.md).
 - **v1.1.1** — **SQLite trở thành database mặc định** (zero-config, không cần cài PostgreSQL server): thêm lớp adapter đa dialect (`src/lib/db.ts` — dịch SQL PostgreSQL sang SQLite, `node:sqlite`), schema SQLite sinh tự động (`src/lib/schema.sqlite.sql`), seed/CLI/PyPI package dùng SQLite mặc định; **PostgreSQL vẫn hỗ trợ đầy đủ** qua `DATABASE_URL=postgresql://…`. `itsm_summary` đổi tên trường đếm `slaBreached` → `slaBreachedCount` (tránh nhầm với cờ boolean `slaBreached` trên từng ticket).
 - **v1.1.0** — Xác thực Bearer API key: lưu hash SHA-256, owner, scopes `<system>:read|write|*` / `*` / `admin`, thu hồi & hết hạn, lọc MCP tools theo scope, acting user = owner của key, màn hình đăng nhập, trang `/api-keys`, REST `/api/auth/me` + `/api/keys`, stdio bridge dùng `MCP_API_KEY`. Chi tiết: [`docs/RELEASE_NOTES.md`](docs/RELEASE_NOTES.md).
 - **v1.0.0** — Bản phát hành đầu tiên: 10 hệ thống enterprise + workspace, 119 MCP tools, MCP Console, UI phong cách AWS Console, seed dữ liệu Acme Corp.
 
-> **Lưu ý nâng cấp:** từ v1.1.1 database mặc định là SQLite (`~/.mock-mcp/mock-mcp.db`). Nếu muốn tiếp tục dùng PostgreSQL, đặt `DATABASE_URL=postgresql://…` (hoặc `--database-url postgresql://…`). Với dữ liệu SQLite cũ, chạy `npm run db:reset` / `mock-mcp seed --yes` để tạo schema mới. Từ v1.1.0 mọi request tới `/api/*` và `/api/mcp` phải gửi `Authorization: Bearer <api-key>`; UI yêu cầu đăng nhập bằng API key (dùng demo key ở mục 3.3).
+> **Lưu ý nâng cấp:** từ v1.2.0 có thêm 11 bảng (`trn_*`, `rm_*`, `cp_*`), 8 nhân viên mới và dữ liệu seed mới — chạy `npm run db:reset` / `mock-mcp seed --yes`. Từ v1.1.1 database mặc định là SQLite (`~/.mock-mcp/mock-mcp.db`). Nếu muốn tiếp tục dùng PostgreSQL, đặt `DATABASE_URL=postgresql://…` (hoặc `--database-url postgresql://…`). Với dữ liệu SQLite cũ, chạy `npm run db:reset` / `mock-mcp seed --yes` để tạo schema mới. Từ v1.1.0 mọi request tới `/api/*` và `/api/mcp` phải gửi `Authorization: Bearer <api-key>`; UI yêu cầu đăng nhập bằng API key (dùng demo key ở mục 3.3).
 
 ## 1. Tính năng chính
 
@@ -47,10 +48,13 @@ Bộ mock các hệ thống enterprise phổ biến (Mail/Outlook, Jira, SharePo
 | **Workday** | `/workday` | `/api/people/*` | 7 | Hồ sơ nhân viên, sơ đồ quản lý, đơn nghỉ phép + duyệt/từ chối, ai đang vắng mặt |
 | **Salesforce** | `/salesforce` | `/api/crm/*` | 15 | Account, Contact, Lead, Opportunity với stage + probability + weighted forecast, activity |
 | **Okta Identity** | `/identity` | `/api/identity/*` | 14 | User lifecycle, group, SSO app, gán app trực tiếp hoặc qua group, audit event log |
+| **Training (LMS)** | `/training` | `/api/training/*` | 24 | Khoá học Fresher/OJT/Employee, nhiều exam + bắt buộc final exam, lớp có Master Trainer + Trainer Officer, ghi danh theo audience, ghi điểm/retake, chứng chỉ tự động, transcript nhân viên |
+| **Room Booking** | `/rooms` | `/api/rooms/*` | 11 | Phòng họp có tên, số ghế tối đa, giờ mở/đóng trên block 30 phút, board lịch theo ngày, booking thuộc account + participant list, chống trùng/giờ mở cửa/sức chứa, huỷ mở lại slot |
+| **Employee Competency** | `/competency` | `/api/competency/*` | 12 | Khung năng lực theo job family, assessment 1–5 theo quy trình self → manager → finalize (calibration), điểm có trọng số, gap analysis, gợi ý khoá học đào tạo, hồ sơ kỹ năng nhân viên |
 | **Workspace** | `/` (Overview), `/mcp` (MCP Console) | `/api/dashboard` | 2 | `workspace_digest` (daily briefing), `search_everything` (tìm kiếm xuyên hệ thống), playground gọi MCP tool trực tiếp trên web |
 | **API Keys** | `/api-keys` | `/api/keys/*`, `/api/auth/me` | — | Tạo / xem / thu hồi bearer API key, scopes chi tiết, thống kê request, audit |
 
-**Tổng cộng: 119 MCP tools** trong 13 nhóm, cùng REST API tương ứng cho từng hệ thống.
+**Tổng cộng: 166 MCP tools** trong 16 nhóm, cùng REST API tương ứng cho từng hệ thống.
 
 ## 2. Kiến trúc
 
@@ -101,14 +105,14 @@ AI agent   ──► MCP /api/mcp (JSON-RPC 2.0, Streamable HTTP, stateless)
 | `*` | Toàn bộ quyền, bao gồm quản lý API key |
 | `admin` | Chỉ quản lý API key (`/api/keys`) |
 
-`<system>` ∈ `workspace`, `directory`, `mail`, `jira`, `sharepoint`, `calendar`, `teams`, `chat`, `docs`, `itsm`, `people`, `crm`, `identity`.
+`<system>` ∈ `workspace`, `directory`, `mail`, `jira`, `sharepoint`, `calendar`, `teams`, `chat`, `docs`, `itsm`, `people`, `crm`, `identity`, `training`, `rooms`, `competency`.
 
 ### 3.3. Key mẫu (seed sẵn — dùng để đăng nhập UI hoặc gọi API/MCP)
 
 | Tên | Raw key | Owner | Quyền | Trạng thái |
 |---|---|---|---|---|
 | Full access — demo (Alex Chen) | `acme_live_fa_7Hq2Lm9Xr4Tz8Kp3Wv6Nc1Bd5Gs0Jy` | alex.chen@acme.com (CTO) | `*` | active |
-| Read-only analyst — demo (Priya Sharma) | `acme_live_ro_3Bn8Vc2Mx6Qa1Zs9Lp4Tf7Hd0Kr5Wu` | priya.sharma@acme.com (VP Eng) | 13 scope `*:read` | active |
+| Read-only analyst — demo (Priya Sharma) | `acme_live_ro_3Bn8Vc2Mx6Qa1Zs9Lp4Tf7Hd0Kr5Wu` | priya.sharma@acme.com (VP Eng) | 16 scope `*:read` (80 tool chỉ đọc) | active |
 | Sales assistant — demo (James Wilson) | `acme_live_sa_9Kd4Wm1Pz7Xc3Vb8Nq2Lr6Tf5Hj0Gs` | james.wilson@acme.com (Dir. Sales) | workspace/directory/mail/calendar/teams/chat/crm `:*`, sharepoint/docs `:read` | active |
 | Legacy reporting bot | `acme_live_rv_5Tz1Qp8Lm3Xc6Vb2Nq9Kr4Hd7Ws0Jy` | david.okafor@acme.com | workspace/directory/itsm/crm `:read` | revoked |
 | CI pipeline | `acme_live_ex_2Mp6Tk9Wc3Zx7Vb1Nq5Lr8Hd4Gs0Jy` | david.okafor@acme.com | workspace/directory/jira `:read`, itsm `:*` | expired |
@@ -175,7 +179,7 @@ npm install
 #    MCP_DEFAULT_ACTOR=alex.chen@acme.com
 
 # 3. Tạo schema + seed dữ liệu mẫu cho dialect đang chọn (SQLite hoặc PostgreSQL)
-#    — xoá và tạo lại toàn bộ 36 bảng, gồm 5 API key mẫu
+#    — xoá và tạo lại toàn bộ 47 bảng, gồm 5 API key mẫu
 npm run db:reset
 
 # 4a. Chế độ phát triển
@@ -191,7 +195,7 @@ Mở `http://localhost:3050` → đăng nhập bằng demo key **Full access —
 Kiểm tra nhanh sau khi server chạy:
 
 ```bash
-npm run smoke          # 215 kiểm tra end-to-end: auth/scopes, MCP (13 nhóm), REST API, quản lý key, UI routes, stdio bridge
+npm run smoke          # 301 kiểm tra end-to-end: auth/scopes, MCP (16 nhóm), REST API, quản lý key, UI routes, stdio bridge
 ```
 
 > `npm run smoke` có tạo một vài bản ghi thử nghiệm (kênh Slack, ticket đã resolve, đơn nghỉ phép, API key đã thu hồi…). Chạy `npm run db:reset` sau khi test nếu muốn dữ liệu seed sạch.
@@ -228,7 +232,7 @@ mock-mcp serve --database-url postgresql://postgres:postgres@127.0.0.1:5432/ente
 
 **Yêu cầu runtime:** Python ≥ 3.9 (chỉ cho CLI), **Node.js ≥ 22.13** cho chế độ SQLite mặc định (service chạy trên Node runtime — wheel đã kèm app đã build, không kèm Node). Với **PostgreSQL** (tùy chọn): Node.js ≥ 20 và PostgreSQL ≥ 14.
 
-**Package gồm:** Next.js standalone server (14 trang UI + 15 route API + MCP endpoint), script seed database (`seed.cjs`, đã bundle `pg`), `schema.sql` + `schema.sqlite.sql`, MCP stdio bridge và CLI Python (không có dependency Python ngoài stdlib).
+**Package gồm:** Next.js standalone server (17 trang UI + 18 route API + MCP endpoint), script seed database (`seed.cjs`, đã bundle `pg`), `schema.sql` + `schema.sqlite.sql`, MCP stdio bridge và CLI Python (không có dependency Python ngoài stdlib).
 
 | Lệnh | Mô tả |
 |---|---|
@@ -282,9 +286,9 @@ twine upload python/dist/*          # cần tài khoản/token PyPI (hoặc ~/.p
 
 Quy trình build gồm 5 bước trong `packaging/build-python.sh`: (1) `NEXT_OUTPUT=standalone next build` (loại `sharp`/`@img` khỏi bundle để wheel gọn ~4 MB); (2) copy `.next/static`, `schema.sql`, `stdio-bridge.mjs`; (3) bundle `scripts/seed.ts` → `seed.cjs` (esbuild, self-contained); (4) gom vào `_app` (materialise symlink `.next/node_modules/<pkg>-<hash>` → thư mục thật để wheel không bị mất `node_modules/pg`); (5) `python -m build` với backend hatchling.
 
-**Tự động hoá:** workflow [`.github/workflows/publish-pypi.yml`](.github/workflows/publish-pypi.yml) — khi push tag `v*` (ví dụ `v1.1.1`), CI build wheel, cài thử vào venv sạch và chạy **matrix 2 database**: (1) **SQLite mặc định** — không đặt `DATABASE_URL`, kiểm tra file `~/.mock-mcp/mock-mcp.db` được tạo + seed; (2) **PostgreSQL** — dùng service container + `DATABASE_URL`. Cả hai leg đều kiểm tra `mock-mcp doctor`, auto-seed, UI 200, MCP 401 khi thiếu key, 119 tool với key Full access, `workspace_digest`, `jira_create_issue`, `stdio-bridge`, `seed --yes`; sau đó publish lên PyPI qua **Trusted Publishing (OIDC)**. Cần cấu hình một lần trên PyPI: trusted publisher `harrytech88 / mock-mcp / publish-pypi.yml / environment pypi` (hoặc thay bằng secret `PYPI_API_TOKEN`).
+**Tự động hoá:** workflow [`.github/workflows/publish-pypi.yml`](.github/workflows/publish-pypi.yml) — khi push tag `v*` (ví dụ `v1.2.0`), CI build wheel, cài thử vào venv sạch và chạy **matrix 2 database**: (1) **SQLite mặc định** — không đặt `DATABASE_URL`, kiểm tra file `~/.mock-mcp/mock-mcp.db` được tạo + seed; (2) **PostgreSQL** — dùng service container + `DATABASE_URL`. Cả hai leg đều kiểm tra `mock-mcp doctor`, auto-seed, UI 200, MCP 401 khi thiếu key, 166 tool với key Full access, `workspace_digest`, `jira_create_issue`, `stdio-bridge`, `seed --yes`; sau đó publish lên PyPI qua **Trusted Publishing (OIDC)**. Cần cấu hình một lần trên PyPI: trusted publisher `harrytech88 / mock-mcp / publish-pypi.yml / environment pypi` (hoặc thay bằng secret `PYPI_API_TOKEN`).
 
-> Trạng thái: **đã phát hành `mock-mcp 1.1.1` (SQLite mặc định)** lên PyPI qua tag `v1.1.1` → GitHub Actions run [`51271303927`](https://github.com/harrytech88/mock-mcp/actions/runs/51271303927) (`success`: build + test wheel trên cả SQLite lẫn PostgreSQL + Trusted Publishing OIDC). Đã cài thử `pip install mock-mcp==1.1.1` từ PyPI trong venv sạch: `mock-mcp serve` (không cần `DATABASE_URL`) tự tạo SQLite `~/.mock-mcp/mock-mcp.db` + seed + phục vụ UI 200 / MCP 401 khi thiếu key / 119 tool với key Full access / `itsm_summary.slaBreachedCount`.
+> Trạng thái: **v1.2.0 đã được build và kiểm thử cục bộ** (wheel + sdist `mock_mcp-1.2.0`, cài venv sạch, smoke SQLite + PostgreSQL 301/301; chưa publish). Bản PyPI mới nhất hiện tại vẫn là **`mock-mcp 1.1.1`** (tag `v1.1.1` → GitHub Actions run [`51271303927`](https://github.com/harrytech88/mock-mcp/actions/runs/51271303927), 119 tool ở thời điểm đó). Khi muốn phát hành 1.2.0: `git tag v1.2.0 && git push origin v1.2.0` — workflow sẽ build/test wheel (166 tool) và publish lên PyPI.
 
 ## 7. Cấu trúc thư mục
 
@@ -297,7 +301,7 @@ Quy trình build gồm 5 bước trong `packaging/build-python.sh`: (1) `NEXT_OU
 │   └── smoke.mjs                 # Smoke test end-to-end (npm run smoke)
 ├── docs/
 │   ├── MCP_USAGE.md              # Hướng dẫn sử dụng MCP (tiếng Việt)
-│   └── RELEASE_NOTES.md          # Release notes (v1.1.1, v1.1.0, v1.0.0)
+│   └── RELEASE_NOTES.md          # Release notes (v1.2.0, v1.1.1, v1.1.0, v1.0.0)
 ├── packaging/
 │   └── build-python.sh           # Build Next standalone + đóng gói wheel/sdist PyPI
 ├── python/                       # Package PyPI `mock-mcp` (CLI Python + app bundle _app/ sinh lúc build)
@@ -310,6 +314,7 @@ Quy trình build gồm 5 bước trong `packaging/build-python.sh`: (1) `NEXT_OU
 │   ├── app/
 │   │   ├── page.tsx              # Overview dashboard
 │   │   ├── mail|jira|sharepoint|calendar|slack|confluence|servicenow|workday|salesforce|identity/page.tsx
+│   │   ├── training|rooms|competency/page.tsx  # 3 hệ thống mới (LMS, phòng họp, đánh giá năng lực)
 │   │   ├── teams/[code]/page.tsx # Phòng họp Teams (mock lobby + chat)
 │   │   ├── mcp/                  # MCP Console: catalog, config, playground
 │   │   ├── api-keys/page.tsx     # Quản lý bearer API key
@@ -319,17 +324,18 @@ Quy trình build gồm 5 bước trong `packaging/build-python.sh`: (1) `NEXT_OU
 │   │       ├── keys/[[...path]]/route.ts  # CRUD key (scope admin)
 │   │       ├── dashboard/route.ts, users/[[...path]]/route.ts
 │   │       └── mail|jira|sharepoint|calendar|chat|docs|itsm|people|crm|identity/[...path]/route.ts
+│   │       └── training|rooms|competency/[[...path]]/route.ts  # REST cho 3 hệ thống mới
 │   ├── components/               # AppShell, AuthProvider, SignIn, UserProvider, ui.tsx, icons, RecipientInput
 │   └── lib/
 │       ├── schema.sql            # DDL PostgreSQL (nguồn chuẩn, gồm api_keys)
-│       ├── schema.sqlite.sql     # DDL SQLite (tự sinh từ schema.sql — 36 bảng)
+│       ├── schema.sqlite.sql     # DDL SQLite (tự sinh từ schema.sql — 47 bảng)
 │       ├── db.ts                 # Adapter đa dialect: pg Pool (PostgreSQL) + node:sqlite + dịch SQL PG → SQLite
 │       ├── errors.ts, http.ts, format.ts, client.ts
 │       ├── auth/                 # context.ts (AsyncLocalStorage actor), crypto.ts, server.ts (authenticate/guard)
-│       ├── services/             # mail, jira, sharepoint, calendar, chat, docs, itsm, people, crm, identity, dashboard, directory, apiKeys
+│       ├── services/             # mail, jira, sharepoint, calendar, chat, docs, itsm, people, crm, identity, training, rooms, competency, dashboard, directory, apiKeys
 │       └── mcp/
 │           ├── define.ts, registry.ts, server.ts
-│           └── tools/            # Định nghĩa tool theo từng hệ thống (zod schema + handler + scope)
+│           └── tools/            # Định nghĩa tool theo từng hệ thống (zod schema + handler + scope), gồm training/rooms/competency
 └── .env / .env.example
 ```
 
@@ -362,7 +368,7 @@ Quy trình build gồm 5 bước trong `packaging/build-python.sh`: (1) `NEXT_OU
 
 Dữ liệu seed giống nhau ở cả SQLite và PostgreSQL; file SQLite mặc định nằm tại `~/.mock-mcp/mock-mcp.db` (đổi bằng `DATABASE_URL=sqlite:///…` hoặc `MOCK_MCP_DB_PATH`).
 
-- **15 nhân viên** Acme Corp (CEO, CTO, CFO, VP Engineering, Engineering Managers, SRE, PM, IT, Security, Sales, CSM, HR, Finance) với manager, phòng ban, địa điểm, mã nhân viên.
+- **23 nhân viên** Acme Corp (CEO, CTO, CFO, VP Engineering, Engineering Managers, SRE, PM, IT, Security, Sales, CSM, HR, Finance + **5 Fresher**, **3 OJT trainee** ở Berlin, London, Singapore, Toronto, Austin, Tokyo) với manager, phòng ban, địa điểm, mã nhân viên, job title dùng chung cho cả 3 hệ thống mới.
 - **5 API key mẫu**: full access (Alex), read-only (Priya), sales assistant (James), revoked (David), expired (David).
 - **~100 email** trong nhiều thread (cutover cloud migration, SOC 2, escalation Globex, weekly sync, hoá đơn, benefits, IT maintenance…) trải trên hộp thư nhiều user; có draft, archive, junk, deleted.
 - **4 Jira project** (`OPS`, `ENG`, `SEC`, `IT`), 5 sprint, **29 issue** với comment/history, vài issue quá hạn/blocked để agent có việc để xử lý.
@@ -373,6 +379,9 @@ Dữ liệu seed giống nhau ở cả SQLite và PostgreSQL; file SQLite mặc 
 - **13 ServiceNow ticket** (incident/request/change), 5 assignment group, có ticket vi phạm SLA.
 - **10 đơn nghỉ phép** (4 đơn đang chờ Alex duyệt), **6 CRM account**, 8 contact, 7 lead, 10 opportunity, 7 activity.
 - **9 Okta group**, 10 SSO app, assignment trực tiếp + theo group, 10 audit event.
+- **Training:** 8 khoá học (3 Fresher, 2 OJT, 3 Employee; gồm 1 khoá draft) với 19 exam (mỗi khoá có final exam), 9 trainer (6 Master Trainer + 3 Trainer Officer), 8 lớp (completed/ongoing/planned), 19 enrollment, 41 kết quả thi (có retake & absent), chứng chỉ `ACME-YYYY-<COURSE>-<id>`.
+- **Room Booking:** 9 phòng ở Singapore (Orchard, Marina 08:30–11:00, Harbour), New York, London, Berlin, Austin (Colorado, Titan đang maintenance) với 21 booking (có 1 cancelled, nhiều người tham dự) rải từ −2 đến +7 ngày.
+- **Competency:** 13 competency (technical/behavioral/leadership/domain, ánh xạ job family + khoá học gợi ý), 11 assessment ở mọi trạng thái workflow (draft → finalized) gồm 2 assessment lịch sử 2026-H1.`
 
 ## 11. Ghi chú & giới hạn (mock)
 
@@ -382,6 +391,9 @@ Dữ liệu seed giống nhau ở cả SQLite và PostgreSQL; file SQLite mặc 
 - **File SharePoint** lưu nội dung dạng text (UTF-8) hoặc base64 cho file nhị phân, giới hạn **2 MB**/file.
 - **Email** không thực sự gửi ra ngoài; mọi địa chỉ hợp lệ đều nhận bản copy trong bảng `emails` (mailbox là chuỗi email).
 - **Database:** mặc định là **SQLite** qua `node:sqlite` (file `~/.mock-mcp/mock-mcp.db`, journal WAL, timestamp lưu dạng chuỗi ISO-8601 UTC, JSON lưu dạng TEXT, boolean 0/1 — adapter tự chuyển đổi). Phù hợp service phụ trợ cục bộ một process; không dùng chung file qua NFS/network share. **PostgreSQL** (tùy chọn) dùng `pg` Pool, `TIMESTAMPTZ`/`JSONB` native. Một vài khác biệt nhỏ không ảnh hưởng API: excerpt/tìm kiếm trên SQLite không strip ký hiệu Markdown, `tenureYears` và `avgResolutionHours` tính theo julianday (xấp xỉ như PostgreSQL).
+- **Room Booking** lưu ngày (`YYYY-MM-DD`) và giờ (`HH:MM`) theo giờ địa phương của văn phòng (không quy đổi múi giờ); mọi thời điểm phải nằm trên lưới 30 phút; booking quá khứ bị từ chối; phòng đã có lịch sử booking chỉ chuyển `inactive`/`maintenance`, không xoá được.
+- **Training** suy ra `traineeType` từ job title trong directory (`Fresher …` → fresher, `OJT …`/`OJT Trainee …` → ojt, còn lại employee) và bắt buộc khớp audience của khoá (có thể truyền `traineeType` tường minh để ghi đè); mỗi khoá luôn phải còn ít nhất 1 exam và 1 final exam; certificate cấp tự động khi học viên đậu mọi exam của khoá.
+- **Competency** gán competency theo job family suy ra từ phòng ban (`Engineering/Technology/Security` → engineering, `Sales/Customer Success` → sales, `Product`, `IT`, `Finance`, `People`, `Executive` → leadership, còn lại `all`) và luôn gồm competency `all`; điểm tổng = trung bình có trọng số của `finalRating`; item dưới `targetLevel` sinh gợi ý khoá học theo `courseCodes`.
 - **Calendar** lưu thời gian dạng timestamp có múi giờ (ISO-8601 UTC trên SQLite, `TIMESTAMPTZ` trên PostgreSQL); UI hiển thị theo múi giờ trình duyệt; seed dùng giờ địa phương của server.
 - **Jira workflow** cố định: `To Do → In Progress/Blocked/Done`; `In Progress → In Review/Blocked/To Do/Done`; `In Review → Done/In Progress/Blocked`; `Blocked → In Progress/To Do`; `Done → In Progress/To Do`.
 - **ServiceNow SLA** tính theo giờ: P1 = 4h, P2 = 8h, P3 = 24h, P4 = 72h kể từ lúc tạo (tính lại khi đổi priority).
@@ -390,11 +402,11 @@ Dữ liệu seed giống nhau ở cả SQLite và PostgreSQL; file SQLite mặc 
 ## 12. Kiểm thử
 
 - `npm run typecheck` — TypeScript strict pass.
-- `npm run smoke` — **215 checks**, chạy pass trên **cả hai backend**: **SQLite (mặc định, không cần cấu hình)** và **PostgreSQL** (`DATABASE_URL=postgresql://…`). Bộ kiểm tra bao gồm: xác thực & phân quyền (401/403, cookie, X-API-Key, key revoked/expired, lọc tools theo scope, default actor = key owner), giao thức MCP (initialize, ping, tools/list, tools/call, batch, lỗi JSON-RPC), toàn bộ luồng mutation của 13 nhóm tool, quản lý API key (tạo → dùng → thu hồi), 23 REST endpoint, 13 UI route, stdio bridge (có và không có key).
-- **SQLite mặc định:** seed + `npm run smoke` 215/215 + kiểm thử UI Chrome headless 51/51 (không lỗi console) trên file `~/.mock-mcp/mock-mcp.db`; các truy vấn đặc thù dialect (lọc label `json_each`, `tenureYears`, excerpt/snippet, `itsm_summary.avgResolutionHours`) đã kiểm tra thủ công.
-- **PostgreSQL (regression):** `DATABASE_URL=postgresql://… npm run db:reset && npm run smoke` — 215/215 pass, xác nhận không hồi quy.
-- **Đóng gói PyPI:** `npm run package:py` tạo `mock_mcp-1.1.1-py3-none-any.whl` + sdist, `twine check` PASSED; cài wheel trong venv Python 3.10 sạch và kiểm thử end-to-end: `mock-mcp doctor`; `mock-mcp serve` (không đặt `DATABASE_URL`) tự tạo SQLite `~/.mock-mcp/mock-mcp.db` + seed + phục vụ UI/MCP (401 khi thiếu key, 119 tool với key Full access, 60 tool với key Read-only); `mock-mcp serve --database-url postgresql://…` tự tạo database + seed + phục vụ; `mock-mcp stdio-bridge` (có key → initialize + tools/list; không key → JSON-RPC `-32001`); `mock-mcp seed --yes` reset dữ liệu cho cả hai dialect.
-- Kiểm tra UI bằng Chrome headless (51 tương tác thực): màn hình đăng nhập + demo key, dashboard, mail reply/compose, Jira drawer/board, SharePoint preview/versions/sharing, Calendar RSVP, Slack, Confluence, các drawer ServiceNow/Workday/Salesforce/Okta, MCP playground, trang API Keys (tạo key, hiện raw key một lần, thu hồi), sign out, đăng nhập bằng key read-only và bị chặn quản lý key — không có lỗi console.
+- `npm run smoke` — **301 checks**, chạy pass trên **cả hai backend**: **SQLite (mặc định, không cần cấu hình)** và **PostgreSQL** (`DATABASE_URL=postgresql://…`). Bộ kiểm tra bao gồm: xác thực & phân quyền (401/403, cookie, X-API-Key, key revoked/expired, lọc tools theo scope, default actor = key owner), giao thức MCP (initialize, ping, tools/list, tools/call, batch, lỗi JSON-RPC), toàn bộ luồng mutation của 16 nhóm tool (gồm nghiệp vụ Training, Room Booking, Competency: final exam mặc định, chống xoá final exam, validate vai trò trainer, audience, ghi điểm/retake/certificate, lưới 30 phút, giờ mở cửa, trùng lịch, sức chứa, huỷ mở slot, workflow đánh giá năng lực, gợi ý khoá học), quản lý API key (tạo → dùng → thu hồi), 33 REST endpoint, 16 UI route, stdio bridge (có và không có key).
+- **SQLite mặc định:** seed + `npm run smoke` 301/301 + kiểm thử UI Chrome headless 33/33 (không lỗi console) trên file `~/.mock-mcp/mock-mcp.db` — bao gồm tạo/xoá exam & khoá học, xem lớp/bảng điểm/transcript, đặt & huỷ phòng, tạo/xoá phòng, chạy trọn workflow self → manager → finalize và xem hồ sơ năng lực; các truy vấn đặc thù dialect (lọc label `json_each`, `tenureYears`, excerpt/snippet, `itsm_summary.avgResolutionHours`) đã kiểm tra thủ công.
+- **PostgreSQL (regression):** `DATABASE_URL=postgresql://… npm run db:reset && npm run smoke` — 301/301 pass, xác nhận không hồi quy (đã sửa lỗi so sánh `finalizedAt` kiểu Date trên PostgreSQL trong `competency.employeeProfile`).
+- **Đóng gói PyPI:** `npm run package:py` tạo `mock_mcp-1.2.0-py3-none-any.whl` + sdist, `twine check`; cài wheel trong venv sạch và kiểm thử: `mock-mcp doctor`; `mock-mcp serve` (không đặt `DATABASE_URL`) tự tạo SQLite `~/.mock-mcp/mock-mcp.db` + seed + phục vụ UI/MCP (401 khi thiếu key, 166 tool với key Full access, 80 tool với key Read-only); `mock-mcp serve --database-url postgresql://…`; `mock-mcp stdio-bridge`; `mock-mcp seed --yes`.
+- Kiểm tra UI bằng Chrome headless (33 tương tác thực trên các hệ thống mới + dashboard): đăng nhập demo key, dashboard cards/footer, Training (danh sách khoá, drawer exams CRUD, lớp + Master Trainer/Trainer Officer, bảng điểm, transcript, tạo/xoá khoá), Room Booking (board 30 phút, tạo/huỷ booking, chi tiết + participants, tạo/xoá phòng), Competency (framework, assessments, drawer gaps + gợi ý khoá học, chạy workflow self → manager → finalize, hồ sơ nhân viên) — không có lỗi console.
 
 ## 13. Git & repository
 

@@ -2,14 +2,93 @@
 
 | | |
 |---|---|
-| **Phiên bản mới nhất** | **1.1.1** — SQLite trở thành database mặc định (vẫn hỗ trợ PostgreSQL) (phát hành 2026-12-23) |
-| **Phiên bản trước** | 1.1.0 — xác thực Bearer API key · 1.0.0 — bản phát hành đầu tiên |
+| **Phiên bản mới nhất** | **1.2.0** — Training management + Meeting room booking + Employee competency assessment (2026-12-26, chưa publish PyPI) |
+| **Phiên bản trước** | 1.1.1 — SQLite mặc định (đã publish PyPI) · 1.1.0 — xác thực Bearer API key · 1.0.0 — bản phát hành đầu tiên |
 | **Nền tảng** | Next.js 16.5 (App Router) · React 19 · TypeScript · Node.js ≥ 22.13 (SQLite mặc định) / ≥ 20 (PostgreSQL) |
 | **Lưu trữ** | **SQLite mặc định** (`~/.mock-mcp/mock-mcp.db`, `node:sqlite`) · **PostgreSQL tùy chọn** (`DATABASE_URL=postgresql://…`) |
 | **Cổng mặc định** | `3050` (UI + REST API + MCP endpoint) |
 | **Phân phối** | Mã nguồn (git) + package PyPI **`mock-mcp`** (`pip install mock-mcp && mock-mcp serve`) — xem mục 8 bên dưới |
 | **Tài liệu MCP** | [`docs/MCP_USAGE.md`](MCP_USAGE.md) |
 | **Tổng quan dự án** | [`README.md`](../README.md) |
+
+---
+
+# v1.2.0 — Training management, Meeting room booking & Employee competency assessment
+
+## 1. Tính năng mới
+
+### 1.1. Training management (`/training`, `/api/training/*`, 24 MCP tools `training_*`)
+
+- **Khoá học cho 3 đối tượng:** `fresher` (nhân viên mới), `ojt` (on-the-job training) và `employee` (full-time), có category, thời lượng, trạng thái `active/draft/archived` và mô tả. Mỗi khoá học có **nhiều exam** (`quiz`, `midterm`, `practical`, `final`) với weight %, max score, pass score, thời lượng và instructions; **bắt buộc có ít nhất 1 exam và ít nhất 1 final exam**.
+  - Tạo khoá học tự động tạo **Final Exam mặc định** (kind `final`, weight 100%, pass 70/100, 60 phút).
+  - Không thể xoá exam cuối cùng của khoá; không thể xoá final exam duy nhất; không thể đổi kind của final exam duy nhất sang kind khác; `passScore <= maxScore`; tổng weight hiển thị trên UI.
+- **Trainers:** Master Trainer (`master_trainer`) và Trainer Officer (`trainer_officer`) là nhân viên trong directory dùng chung, có specialization, years of experience, bio. Một lớp bắt buộc có **1 Master Trainer + 1 Trainer Officer là 2 người khác nhau**, đúng vai trò đã đăng ký; không thể đổi role khi người đó còn được phân công ở role cũ.
+- **Lớp học (classes):** mã lớp, tên, khoá học, trạng thái `planned/ongoing/completed/cancelled`, thời gian bắt đầu/kết thúc, mode `onsite/online/hybrid`, địa điểm, `maxSeats`, Master Trainer, Trainer Officer.
+- **Ghi danh học viên:** trainee phải là user trong directory; `traineeType` suy ra từ job title (`Fresher …` → `fresher`, `OJT …` → `ojt`, còn lại `employee`) hoặc truyền tường minh, và **phải khớp audience của khoá**; chặn ghi danh trùng hoặc vượt `maxSeats`.
+- **Kết quả thi & chứng chỉ:** ghi điểm từng attempt (hoặc `absent`), pass/fail suy ra từ `passScore`; **retake** tự tăng `attemptNo`; khi học viên đã đậu **tất cả exam** của khoá → enrollment chuyển `completed`, lưu `completedAt` và cấp `certificateNo` dạng `ACME-<year>-<COURSECODE>-<enrollmentId 4 chữ số>`. Progress từng học viên hiển thị best score, số attempt, weighted score, trạng thái từng exam.
+- **Transcript:** toàn bộ lịch sử đào tạo của một nhân viên — enrollments, exam attempts, kết quả, chứng chỉ, weighted score.
+- **REST:** `GET /api/training/summary`, `GET/POST /api/training/courses`, `GET/PATCH/DELETE /api/training/courses/:code`, `GET/POST /api/training/courses/:code/exams`, `PATCH/DELETE /api/training/exams/:id`, `GET/POST /api/training/classes`, `GET/PATCH/DELETE /api/training/classes/:id`, `POST/DELETE /api/training/classes/:id/trainees`, `POST /api/training/results`, `GET /api/training/results`, `GET /api/training/classes/:id/progress`, `GET /api/training/transcripts/:email`, `GET/POST/PATCH/DELETE /api/training/trainers`.
+- **UI:** trang `/training` với summary tiles, 4 tab **Courses** (filter audience/status/tìm kiếm, drawer khoá học với exams CRUD, classes), **Classes** (drawer lớp với Master Trainer/Trainer Officer, trainees, tiến độ từng exam, modal thêm trainee & ghi điểm, nút hoàn tất + chứng chỉ), **Trainers** (card + đăng ký/sửa/xoá), **Transcripts** (chọn nhân viên, xem lịch sử + bảng điểm). Modal tạo/sửa khoá học, exam, lớp.
+
+### 1.2. Meeting room booking (`/rooms`, `/api/rooms/*`, 11 MCP tools `rooms_*`)
+
+- **Phòng họp:** tên duy nhất, sức chứa tối đa (`capacity`), vị trí, amenities, mô tả, trạng thái `active/maintenance/inactive`; **giờ mở/đóng trên lưới 30 phút** (ví dụ `08:30`–`11:00` = 5 block/ngày). Giờ không tròn 30 phút hoặc `closeTime <= openTime` bị từ chối.
+- **Booking:** thuộc về **một account** (organizer — user trong directory dùng chung, mặc định là acting user/owner của API key), có tiêu đề, mục đích, ngày (`YYYY-MM-DD`), `startTime`/`endTime` (exclusive) trên lưới 30 phút và **danh sách người tham dự** (`attendees` — các user trong directory).
+  - Validate: không đặt ngày quá khứ; thời gian phải nằm trong giờ mở cửa của phòng; không chồng lấn booking `confirmed` khác cùng phòng/ngày (booking liền kề được phép); organizer + attendees **≤ capacity**; organizer/attendees phải tồn tại trong directory.
+  - Huỷ booking giữ lại lịch sử (`cancelled`, `cancelReason`) và **mở lại slot**; không thể sửa booking đã huỷ.
+  - Sửa phòng (giờ mở/đóng, capacity, status `maintenance`/`inactive`) bị từ chối nếu xung đột booking `confirmed` sắp tới; không thể xoá phòng đã có lịch sử booking (chuyển `inactive` thay thế).
+- **Availability:** trả về từng slot 30 phút trong giờ mở cửa của từng phòng active (`available`, booking chặn slot), hỗ trợ lọc `minCapacity`, `amenities`, khoảng thời gian.
+- **REST:** `GET /api/rooms` (hoặc `/api/rooms/rooms`), `POST /api/rooms/rooms`, `GET/PATCH/DELETE /api/rooms/rooms/:id`, `GET /api/rooms/availability?date=…`, `GET/POST /api/rooms/bookings`, `GET/PATCH/DELETE /api/rooms/bookings/:id` (DELETE = cancel, nhận `?reason=`), `GET /api/rooms/summary`.
+- **UI:** trang `/rooms` với summary tiles, chuyển ngày, **schedule board** dạng lưới phòng × block 30 phút (block ngoài giờ mở cửa tô xám, booking là khối màu theo thời lượng, booking của mình khác màu), click slot trống để đặt phòng, modal chọn phòng/ngày/giờ (chỉ các mốc 30 phút)/organizer/participants (RecipientInput + đếm seats còn lại)/mục đích; danh sách booking trong ngày (sửa/huỷ/chi tiết); card danh sách phòng + modal tạo/sửa/xoá phòng.
+
+### 1.3. Employee competency assessment (`/competency`, `/api/competency/*`, 12 MCP tools `competency_*`)
+
+- **Khung năng lực:** competency code/name/category (`technical`, `behavioral`, `leadership`, `domain`), job family (`all`, `engineering`, `sales`, `people`, `finance`, `product`, `it`, `leadership`), target level 1–5, weight, mô tả và **recommended course codes** (trỏ tới `trn_courses` — hệ thống Training).
+- **Assessment:** mỗi nhân viên (directory dùng chung) có tối đa 1 assessment / period (ví dụ `2026-H2`), reviewer mặc định là manager trong directory, review type `annual/mid_year/probation/ojt_review/quarterly`, due date. Items sinh tự động từ competency active thuộc job family suy ra từ phòng ban + `all`; **snapshot `targetLevel` và `weight`** tại thời điểm tạo; có thể truyền `competencyIds` để chọn tay.
+- **Workflow:** `draft → self_submitted → manager_reviewed → finalized`.
+  - **Self-assessment:** nhân viên chấm điểm 1–5 + comment cho **tất cả** item, có comment tổng.
+  - **Manager review:** manager chấm điểm 1–5 + comment từng item, strengths/gaps/development plan, comment tổng.
+  - **Finalize:** final rating = manager rating, có thể override bằng `calibration`; tính **điểm tổng có trọng số** (`Σ finalRating × weight / Σ weight`, làm tròn 2 chữ số) và level: `< 2` Needs Improvement · `< 3` Developing · `< 3.75` Proficient · `< 4.5` Strong · `≥ 4.5` Outstanding; tự điền strengths/gaps nếu để trống; lưu `finalizedBy`, `finalizedAt`.
+  - Chỉ assessment `draft` mới xoá được; assessment `finalized` không sửa được nữa.
+- **Gap analysis & đề xuất đào tạo:** item có `finalRating < targetLevel` được đánh dấu gap và gợi ý **khoá học từ hệ thống Training** theo `courseCodes`; trả về kèm lý do gợi ý.
+- **Employee profile:** lịch sử assessment theo period, assessment finalized mới nhất (score, level, strengths, gaps, development plan), **skill profile** từng competency (self/manager/final vs target, gap) và danh sách khoá học gợi ý. Tự động đồng bộ khi assessment mới được finalize.
+- **REST:** `GET /api/competency/summary`, `GET/POST /api/competency/competencies`, `PATCH /api/competency/competencies/:code`, `GET/POST /api/competency/assessments`, `GET/DELETE /api/competency/assessments/:id`, `POST /api/competency/assessments/:id/self`, `POST /api/competency/assessments/:id/manager-review`, `POST /api/competency/assessments/:id/finalize`, `GET /api/competency/employees/:email/profile`.
+- **UI:** trang `/competency` với summary tiles + top gaps, 3 tab **Competencies** (bảng + filter + modal tạo/sửa, chọn khoá học gợi ý), **Assessments** (bảng + filter theo status/period/department; drawer chi tiết hiển thị thanh tiến trình workflow, form self-assessment / manager review / calibration & finalize theo trạng thái, bảng items self/manager/final + gap + khoá học gợi ý, nút xoá draft), **Employee profile** (chọn nhân viên, điểm mới nhất, skill profile dạng thanh với vạch target, khoá học gợi ý, nhận xét, lịch sử assessment).
+
+### 1.4. Tích hợp hệ thống & dữ liệu dùng chung
+
+- **Directory dùng chung:** thêm **8 nhân viên** vào bảng `users` (5 Fresher: Lucas Meyer, Aisha Khan, Minh Tran, Olivia Brown, Ethan Wright; 3 OJT trainee: Noah Williams, Yuki Tanaka, Grace Liu) → tổng **23 users**; cả 3 hệ thống mới đều resolve account/người tham dự/học viên/nhân viên từ `users`; thêm timezone `Asia/Tokyo`.
+- **Dashboard:** `/api/dashboard` trả thêm `training`, `rooms`, `competency` summaries; `search_everything` tìm thêm khoá học, phòng và competency; dashboard UI thêm 3 card hệ thống + metric + panel **Learning & growth** (lớp sắp tới + assessment vừa finalize).
+- **Sidebar & UI:** thêm mục **Room Booking**, **Training**, **Competency**; icon mới `award`, `door`, `target`; footer `13 simulated systems · v1.2.0`.
+- **API-key scopes:** thêm system `training`, `rooms`, `competency` → **16 system** (`<system>:read|write|*`); key Read-only mẫu có **16 scope `*:read`** → thấy **80 tool chỉ đọc** (trước là 60); key Sales assistant vẫn **65 tool** (không có scope 3 hệ thống mới); key Full access thấy **166 tool**. Trang `/api-keys` tự hiển thị scope mới; SignIn hint cập nhật "16 read scopes".
+- **MCP:** thêm 47 tool (24 Training, 11 Rooms, 12 Competency) → tổng **166 tools / 16 nhóm**; `serverInfo.version` = `1.2.0`; instructions cập nhật. `tools/list` lọc theo scope như trước.
+- **Database schema:** thêm **11 bảng** (`trn_trainers`, `trn_courses`, `trn_exams`, `trn_classes`, `trn_enrollments`, `trn_exam_results`, `rm_rooms`, `rm_bookings`, `cp_competencies`, `cp_assessments`, `cp_assessment_items`) → tổng **47 bảng**, cập nhật `src/lib/schema.sql` (PostgreSQL) và sinh lại `src/lib/schema.sqlite.sql`; `JSON_FIELDS` bổ sung `amenities`, `attendees`, `courseCodes`.
+- **Seed data:** 8 khoá học (19 exam), 9 trainer, 8 lớp, 19 enrollment, 41 kết quả thi (gồm retake & absent), 13 competency, 11 assessment (đủ 4 trạng thái + lịch sử 2026-H1), 9 phòng (Marina 08:30–11:00, Titan maintenance), 21 booking (−2…+7 ngày, 1 cancelled).
+
+## 2. Thay đổi hành vi & tương thích
+
+- Không có breaking change với 13 hệ thống cũ; `itsm_summary.slaBreachedCount` giữ nguyên.
+- API key hiện có không có scope `training`/`rooms`/`competency` sẽ không thấy tool mới và nhận `403 insufficient_scope` khi gọi REST/tool mới (cần tạo key mới hoặc dùng key Full access/Read-only mẫu).
+- Schema thay đổi → **bắt buộc chạy lại `npm run db:reset` / `mock-mcp seed --yes`** sau khi nâng cấp (dữ liệu cũ sẽ bị thay bằng seed mới).
+- Phiên bản package/app/server (`package.json`, `pyproject.toml`, `__init__.py`, `SERVER_VERSION`, `AppShell` footer) nâng lên **1.2.0**.
+
+## 3. Kiểm thử & phát hành
+
+| Hạng mục | Kết quả |
+|---|---|
+| `npm run typecheck` / `npm run build` | Pass (17 trang UI + 18 route API) |
+| `npm run smoke` trên **SQLite mặc định** (`~/.mock-mcp/mock-mcp.db`) | **301/301 checks pass** (tăng từ 215; thêm 86 checks cho Training, Rooms, Competency, scopes mới, REST/UI routes) |
+| `npm run smoke` trên **PostgreSQL** (`DATABASE_URL=postgresql://…`) | **301/301 checks pass** (đã xử lý khác biệt kiểu `Date` của `finalizedAt` khi sort assessment mới nhất) |
+| Kiểm thử tương tác UI (Chrome headless) trên SQLite | **33/33 thao tác pass**, 0 lỗi console: dashboard + sidebar, Training (exam CRUD, lớp, transcript, tạo/xoá khoá), Rooms (board, booking + participants, huỷ, tạo/xoá phòng), Competency (workflow self → manager → finalize, hồ sơ, gợi ý khoá học) |
+| Seed | 23 users, 8 khoá học, 19 exam, 8 lớp, 19 enrollment, 41 kết quả, 13 competency, 11 assessment, 9 phòng, 21 booking |
+| Đóng gói PyPI | `npm run package:py` tạo `mock_mcp-1.2.0-py3-none-any.whl` + sdist, `twine check` PASSED; cài wheel trong venv sạch kiểm tra `mock-mcp doctor`, `serve` (SQLite mặc định + PostgreSQL), 166 tool / 80 tool read-only, `stdio-bridge`, `seed --yes` |
+| Phát hành PyPI | **Chưa publish 1.2.0** (bản PyPI mới nhất vẫn là 1.1.1). Khi cần phát hành: `git tag v1.2.0 && git push origin v1.2.0` — workflow `.github/workflows/publish-pypi.yml` đã cập nhật kiểm tra 166 tool |
+
+```bash
+# Nâng cấp từ 1.1.x
+npm run db:reset        # hoặc: mock-mcp seed --yes
+npm run build && npm start
+```
 
 ---
 

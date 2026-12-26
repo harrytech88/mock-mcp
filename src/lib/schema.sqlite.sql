@@ -3,6 +3,17 @@
 -- Safe to re-run: drops and recreates all tables.
 
 PRAGMA foreign_keys = OFF;
+DROP TABLE IF EXISTS cp_assessment_items;
+DROP TABLE IF EXISTS cp_assessments;
+DROP TABLE IF EXISTS cp_competencies;
+DROP TABLE IF EXISTS rm_bookings;
+DROP TABLE IF EXISTS rm_rooms;
+DROP TABLE IF EXISTS trn_exam_results;
+DROP TABLE IF EXISTS trn_enrollments;
+DROP TABLE IF EXISTS trn_classes;
+DROP TABLE IF EXISTS trn_exams;
+DROP TABLE IF EXISTS trn_courses;
+DROP TABLE IF EXISTS trn_trainers;
 DROP TABLE IF EXISTS idn_events;
 DROP TABLE IF EXISTS idn_app_assignments;
 DROP TABLE IF EXISTS idn_apps;
@@ -450,6 +461,178 @@ CREATE TABLE crm_activities (
   owner_email     TEXT,
   notes           TEXT NOT NULL DEFAULT '',
   created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+-- ───────────────────────────── Employee competency assessment ─────────────────────────────
+CREATE TABLE cp_competencies (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  code         TEXT UNIQUE NOT NULL,
+  name         TEXT NOT NULL,
+  category     TEXT NOT NULL DEFAULT 'technical', -- technical | behavioral | leadership | domain
+  job_family   TEXT NOT NULL DEFAULT 'all', -- all | engineering | sales | people | finance | product | it | leadership
+  description  TEXT NOT NULL DEFAULT '',
+  target_level INTEGER NOT NULL DEFAULT 3, -- required level on the 1-5 scale
+  weight       REAL NOT NULL DEFAULT 1,
+  course_codes TEXT NOT NULL DEFAULT '[]', -- training courses recommended when the rating is below target
+  status       TEXT NOT NULL DEFAULT 'active', -- active | archived
+  created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE cp_assessments (
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  employee_email     TEXT NOT NULL,
+  reviewer_email     TEXT NOT NULL,
+  period             TEXT NOT NULL, -- e.g. 2026-H2
+  review_type        TEXT NOT NULL DEFAULT 'annual', -- annual | mid_year | probation | ojt_review | quarterly
+  status             TEXT NOT NULL DEFAULT 'draft', -- draft | self_submitted | manager_reviewed | finalized
+  due_date           TEXT,
+  overall_score      REAL,
+  overall_level      TEXT,
+  strengths          TEXT NOT NULL DEFAULT '',
+  gaps               TEXT NOT NULL DEFAULT '',
+  development_plan   TEXT NOT NULL DEFAULT '',
+  self_comment       TEXT NOT NULL DEFAULT '',
+  reviewer_comment   TEXT NOT NULL DEFAULT '',
+  self_submitted_at  TEXT,
+  manager_reviewed_at TEXT,
+  finalized_at       TEXT,
+  finalized_by       TEXT,
+  created_by         TEXT,
+  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE (employee_email, period)
+);
+
+CREATE TABLE cp_assessment_items (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  assessment_id    INTEGER NOT NULL REFERENCES cp_assessments(id) ON DELETE CASCADE,
+  competency_id    INTEGER NOT NULL REFERENCES cp_competencies(id),
+  target_level     INTEGER NOT NULL DEFAULT 3, -- snapshot of the competency target when the assessment was created
+  weight           REAL NOT NULL DEFAULT 1,
+  self_rating      INTEGER, -- 1..5
+  manager_rating   INTEGER, -- 1..5
+  final_rating     INTEGER, -- 1..5 (manager rating, optionally calibrated)
+  self_comment     TEXT NOT NULL DEFAULT '',
+  manager_comment  TEXT NOT NULL DEFAULT '',
+  UNIQUE (assessment_id, competency_id)
+);
+
+-- ───────────────────────────── Meeting room booking ─────────────────────────────
+CREATE TABLE rm_rooms (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  name        TEXT UNIQUE NOT NULL,
+  location    TEXT NOT NULL DEFAULT '',
+  capacity    INTEGER NOT NULL DEFAULT 4, -- max seats
+  open_time   TEXT NOT NULL DEFAULT '08:30', -- HH:MM on a 30-minute grid
+  close_time  TEXT NOT NULL DEFAULT '17:30', -- HH:MM on a 30-minute grid (end of the last bookable block)
+  amenities   TEXT NOT NULL DEFAULT '[]',
+  description TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL DEFAULT 'active', -- active | maintenance | inactive
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE rm_bookings (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  room_id         INTEGER NOT NULL REFERENCES rm_rooms(id) ON DELETE CASCADE,
+  title           TEXT NOT NULL,
+  purpose         TEXT NOT NULL DEFAULT '',
+  organizer_email TEXT NOT NULL,
+  attendees       TEXT NOT NULL DEFAULT '[]',
+  booking_date    TEXT NOT NULL,
+  start_time      TEXT NOT NULL, -- HH:MM on a 30-minute boundary
+  end_time        TEXT NOT NULL, -- HH:MM on a 30-minute boundary (exclusive)
+  status          TEXT NOT NULL DEFAULT 'confirmed', -- confirmed | cancelled
+  cancel_reason   TEXT NOT NULL DEFAULT '',
+  created_by      TEXT,
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX rm_bookings_room_date_idx ON rm_bookings (room_id, booking_date);
+
+-- ───────────────────────────── Training (LMS) ─────────────────────────────
+CREATE TABLE trn_trainers (
+  email            TEXT PRIMARY KEY,
+  trainer_role     TEXT NOT NULL, -- master_trainer | trainer_officer
+  specialization   TEXT NOT NULL DEFAULT '',
+  years_experience INTEGER NOT NULL DEFAULT 0,
+  bio              TEXT NOT NULL DEFAULT '',
+  created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE trn_courses (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  code           TEXT UNIQUE NOT NULL,
+  title          TEXT NOT NULL,
+  description    TEXT NOT NULL DEFAULT '',
+  audience       TEXT NOT NULL DEFAULT 'employee', -- fresher | ojt | employee
+  category       TEXT NOT NULL DEFAULT 'General',
+  duration_hours INTEGER NOT NULL DEFAULT 0,
+  status         TEXT NOT NULL DEFAULT 'active', -- active | draft | archived
+  created_by     TEXT,
+  created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE trn_exams (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  course_id        INTEGER NOT NULL REFERENCES trn_courses(id) ON DELETE CASCADE,
+  title            TEXT NOT NULL,
+  kind             TEXT NOT NULL DEFAULT 'quiz', -- quiz | midterm | practical | final
+  sequence_no      INTEGER NOT NULL DEFAULT 1,
+  weight           REAL NOT NULL DEFAULT 0, -- contribution to the course score (%)
+  max_score        REAL NOT NULL DEFAULT 100,
+  pass_score       REAL NOT NULL DEFAULT 70,
+  duration_minutes INTEGER NOT NULL DEFAULT 60,
+  instructions     TEXT NOT NULL DEFAULT '',
+  created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE trn_classes (
+  id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+  code                  TEXT UNIQUE NOT NULL,
+  name                  TEXT NOT NULL,
+  course_id             INTEGER NOT NULL REFERENCES trn_courses(id) ON DELETE CASCADE,
+  status                TEXT NOT NULL DEFAULT 'planned', -- planned | ongoing | completed | cancelled
+  start_date            TEXT NOT NULL,
+  end_date              TEXT NOT NULL,
+  mode                  TEXT NOT NULL DEFAULT 'onsite', -- onsite | online | hybrid
+  location              TEXT NOT NULL DEFAULT '',
+  max_seats             INTEGER NOT NULL DEFAULT 20,
+  master_trainer_email  TEXT NOT NULL REFERENCES trn_trainers(email),
+  trainer_officer_email TEXT NOT NULL REFERENCES trn_trainers(email),
+  created_by            TEXT,
+  created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE trn_enrollments (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  class_id       INTEGER NOT NULL REFERENCES trn_classes(id) ON DELETE CASCADE,
+  trainee_email  TEXT NOT NULL,
+  trainee_type   TEXT NOT NULL, -- fresher | ojt | employee (must match the course audience)
+  status         TEXT NOT NULL DEFAULT 'enrolled', -- enrolled | in_progress | completed | dropped
+  enrolled_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  completed_at   TEXT,
+  certificate_no TEXT,
+  UNIQUE (class_id, trainee_email)
+);
+
+CREATE TABLE trn_exam_results (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  exam_id       INTEGER NOT NULL REFERENCES trn_exams(id) ON DELETE CASCADE,
+  class_id      INTEGER NOT NULL REFERENCES trn_classes(id) ON DELETE CASCADE,
+  trainee_email TEXT NOT NULL,
+  attempt_no    INTEGER NOT NULL DEFAULT 1,
+  score         REAL,
+  result        TEXT NOT NULL DEFAULT 'pending', -- passed | failed | absent | pending
+  graded_by     TEXT,
+  note          TEXT NOT NULL DEFAULT '',
+  recorded_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE (exam_id, class_id, trainee_email, attempt_no)
 );
 
 -- ───────────────────────────── Okta-style Identity ─────────────────────────────

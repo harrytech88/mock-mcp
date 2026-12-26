@@ -10,6 +10,9 @@ import * as itsm from './itsm';
 import * as people from './people';
 import * as crm from './crm';
 import * as identity from './identity';
+import * as training from './training';
+import * as rooms from './rooms';
+import * as competency from './competency';
 
 export async function dashboard(email?: string) {
   const user = await requireUser(email);
@@ -20,6 +23,7 @@ export async function dashboard(email?: string) {
   const [
     mailFolders, unreadMail, todayEvents, invitations, jiraMine, jiraOpen, jiraOverdue, spSites, spFiles, spRecent,
     chatCount, chatMemberships, docsCount, itsmSummary, itsmMine, timeOffPending, outToday, crmSummary, idnStats, recentJira, recentDocs,
+    trainingSummary, roomsSummary, competencySummary,
   ] = await Promise.all([
     mail.listFolders(user.email),
     mail.listMessages({ mailbox: user.email, folder: 'inbox', unread: true, limit: 6 }),
@@ -52,6 +56,9 @@ export async function dashboard(email?: string) {
     query<any>(
       `SELECT p.id, p.title, p.updated_at AS "updatedAt", s.key AS "spaceKey", s.name AS "spaceName" FROM doc_pages p JOIN doc_spaces s ON s.id = p.space_id ORDER BY p.updated_at DESC LIMIT 5`,
     ),
+    training.summary(),
+    rooms.summary(),
+    competency.summary(),
   ]);
 
   const upcomingEvents = await cal.listEvents({ email: user.email, start: today.toISOString(), end: new Date(today.getTime() + 7 * 864e5).toISOString(), limit: 5 });
@@ -69,6 +76,9 @@ export async function dashboard(email?: string) {
     people: { pendingApprovals: timeOffPending, outToday: outToday.people },
     crm: { openPipeline: crmSummary.openPipeline, closedWon: crmSummary.closedWon, leadsByStatus: crmSummary.leadsByStatus, topOpportunities: crmSummary.topOpenOpportunities },
     identity: idnStats,
+    training: trainingSummary,
+    rooms: roomsSummary,
+    competency: competencySummary,
   };
 }
 
@@ -86,6 +96,9 @@ export async function searchEverything(opts: { q: string; email?: string; limit?
     itsm.listTickets({ q, limit }),
     crm.listAccounts({ q, limit }),
     crm.listLeads({ q, limit }),
+    training.searchCourses({ q, limit }),
+    rooms.searchRooms({ q, limit }),
+    competency.searchCompetencies({ q, limit }),
   ]);
   const pick = (i: number) => (settled[i].status === 'fulfilled' ? (settled[i] as PromiseFulfilledResult<any>).value : null);
   const results: Record<string, unknown> = {
@@ -96,8 +109,15 @@ export async function searchEverything(opts: { q: string; email?: string; limit?
     chat: pick(4)?.messages ?? [],
     itsm: pick(5)?.tickets ?? [],
     crm: { accounts: pick(6) ?? [], leads: pick(7) ?? [] },
+    training: pick(8) ?? [],
+    rooms: pick(9) ?? [],
+    competencies: pick(10) ?? [],
   };
-  const total = Object.values(results).reduce((n: number, v: any) => n + (Array.isArray(v) ? v.length : (v?.accounts?.length ?? 0) + (v?.leads?.length ?? 0)), 0);
+  const total = Object.values(results).reduce((n: number, v: any) => {
+    if (Array.isArray(v)) return n + v.length;
+    if (v && typeof v === 'object') return n + Object.values(v).reduce((m: number, x: any) => m + (Array.isArray(x) ? x.length : 0), 0);
+    return n;
+  }, 0);
   return { query: q, total, results };
 }
 

@@ -1,8 +1,8 @@
 {
   "name": "enterprise-mock-suite",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "private": true,
-  "description": "Mock enterprise systems (Mail, Jira, SharePoint, Calendar/Teams, Slack, Confluence, ServiceNow, Workday, Salesforce, Okta) with UI, REST API and MCP server",
+  "description": "Mock enterprise systems (Mail, Jira, SharePoint, Calendar/Teams, Slack, Confluence, ServiceNow, Workday, Training, Room Booking, Competency, Salesforce, Okta) with UI, REST API and MCP server",
   "scripts": {
     "dev": "next dev -p 3050",
     "build": "next build",

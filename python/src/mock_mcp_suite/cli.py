@@ -46,7 +46,7 @@ REQUIRED_BUNDLE = (
 
 DEMO_KEYS = (
     ("Full access  (Alex Chen, CTO)      ", "acme_live_fa_7Hq2Lm9Xr4Tz8Kp3Wv6Nc1Bd5Gs0Jy", "all tools + API key management"),
-    ("Read-only    (Priya Sharma, VP Eng)", "acme_live_ro_3Bn8Vc2Mx6Qa1Zs9Lp4Tf7Hd0Kr5Wu", "60 read-only tools"),
+    ("Read-only    (Priya Sharma, VP Eng)", "acme_live_ro_3Bn8Vc2Mx6Qa1Zs9Lp4Tf7Hd0Kr5Wu", "80 read-only tools"),
     ("Sales assist.(James Wilson, Sales) ", "acme_live_sa_9Kd4Wm1Pz7Xc3Vb8Nq2Lr6Tf5Hj0Gs", "mail, calendar, teams, chat, CRM…"),
 )
 
@@ -485,7 +485,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="mock-mcp",
         description=(
             "Acme Enterprise Mock Suite as a local service: mock Mail, Jira, SharePoint, Calendar + Teams, "
-            "Slack, Confluence, ServiceNow, Workday, Salesforce and Okta with a web UI, REST API and an MCP server. "
+            "Slack, Confluence, ServiceNow, Workday, Training, Room Booking, Competency, Salesforce and Okta with a web UI, REST API and an MCP server. "
             "Storage: SQLite file by default (zero-config); PostgreSQL optional via DATABASE_URL."
         ),
         epilog=(

@@ -1,14 +1,14 @@
 # mock-mcp — Acme Enterprise Mock Suite
 
-Chạy bộ **mock hệ thống enterprise** (Mail/Outlook, Jira, SharePoint, Calendar + Microsoft Teams, Slack, Confluence, ServiceNow, Workday, Salesforce, Okta) như **một service phụ trợ cục bộ** chỉ với một lệnh `pip install` — **không cần clone source code, không cần `npm install`, không cần build, không cần cài PostgreSQL**.
+Chạy bộ **mock hệ thống enterprise** (Mail/Outlook, Jira, SharePoint, Calendar + Microsoft Teams, Slack, Confluence, ServiceNow, Workday, Training/LMS, Meeting Room Booking, Employee Competency, Salesforce, Okta) như **một service phụ trợ cục bộ** chỉ với một lệnh `pip install` — **không cần clone source code, không cần `npm install`, không cần build, không cần cài PostgreSQL**.
 
 Package đã đóng gói sẵn:
 
-- **Web UI** theo phong cách AWS Console (14 trang) + **MCP Console** có playground gọi thử tool
+- **Web UI** theo phong cách AWS Console (17 trang — gồm Training `/training`, Room Booking `/rooms`, Competency `/competency`) + **MCP Console** có playground gọi thử tool
 - **REST API** cho từng hệ thống
-- **MCP server** (Streamable HTTP, JSON-RPC 2.0) với **119 tools / 13 nhóm** cho AI agent
+- **MCP server** (Streamable HTTP, JSON-RPC 2.0) với **166 tools / 16 nhóm** cho AI agent
 - **Xác thực Bearer API key** (hash SHA-256, owner, scopes, thu hồi, hết hạn) + 5 key mẫu
-- **Script khởi tạo database + dữ liệu mẫu** (15 nhân viên, ~100 email, 29 issue, 18 file, 14 event, 13 ticket, 10 opportunity…)
+- **Script khởi tạo database + dữ liệu mẫu** (23 nhân viên, ~100 email, 29 issue, 18 file, 14 event, 13 ticket, 10 opportunity, 8 khoá học/19 exam/8 lớp, 9 phòng/21 booking, 13 competency/11 assessment…)
 - **Lưu trữ:** **SQLite là mặc định** (zero-config, file tại `~/.mock-mcp/mock-mcp.db`, tự tạo + seed ở lần chạy đầu). **PostgreSQL vẫn được hỗ trợ đầy đủ** nếu bạn muốn dùng chung hạ tầng với dự án khác (`DATABASE_URL=postgresql://…`).
 
 ---
@@ -33,7 +33,7 @@ Lần chạy đầu tiên tự động:
 2. Seed dữ liệu mẫu Acme Corp + 5 API key
 3. Khởi động service tại **http://localhost:3050**
 
-Mở **http://localhost:3050** → đăng nhập bằng một trong các demo API key bên dưới → khám phá 10 hệ thống và MCP Console (`/mcp`).
+Mở **http://localhost:3050** → đăng nhập bằng một trong các demo API key bên dưới → khám phá 13 hệ thống enterprise và MCP Console (`/mcp`).
 
 ```bash
 mock-mcp doctor   # kiểm tra Node.js, database (SQLite/PostgreSQL), cổng
@@ -62,7 +62,7 @@ Với PostgreSQL, database sẽ được tự động tạo nếu chưa có (khi
 | Tên | Key | Quyền |
 |---|---|---|
 | Full access — Alex Chen (CTO) | `acme_live_fa_7Hq2Lm9Xr4Tz8Kp3Wv6Nc1Bd5Gs0Jy` | `*` — mọi hệ thống + quản lý key |
-| Read-only analyst — Priya Sharma | `acme_live_ro_3Bn8Vc2Mx6Qa1Zs9Lp4Tf7Hd0Kr5Wu` | 13 scope `*:read` (60 tool chỉ đọc) |
+| Read-only analyst — Priya Sharma | `acme_live_ro_3Bn8Vc2Mx6Qa1Zs9Lp4Tf7Hd0Kr5Wu` | 16 scope `*:read` (80 tool chỉ đọc) |
 | Sales assistant — James Wilson | `acme_live_sa_9Kd4Wm1Pz7Xc3Vb8Nq2Lr6Tf5Hj0Gs` | mail, calendar, teams, chat, CRM… (65 tool) |
 | Legacy reporting bot | `acme_live_rv_5Tz1Qp8Lm3Xc6Vb2Nq9Kr4Hd7Ws0Jy` | đã thu hồi → 401 |
 | CI pipeline | `acme_live_ex_2Mp6Tk9Wc3Zx7Vb1Nq5Lr8Hd4Gs0Jy` | hết hạn → 401 |
@@ -182,7 +182,7 @@ Hoặc đơn giản: `nohup mock-mcp serve > mock-mcp.log 2>&1 &`, hay dùng `tm
 
 ## Tài liệu đầy đủ
 
-- Hướng dẫn sử dụng MCP (119 tool, tham số, kịch bản mẫu, xử lý sự cố): <https://github.com/harrytech88/mock-mcp/blob/main/docs/MCP_USAGE.md>
+- Hướng dẫn sử dụng MCP (166 tool, tham số, kịch bản mẫu, xử lý sự cố): <https://github.com/harrytech88/mock-mcp/blob/main/docs/MCP_USAGE.md>
 - Release notes: <https://github.com/harrytech88/mock-mcp/blob/main/docs/RELEASE_NOTES.md>
 - Mã nguồn: <https://github.com/harrytech88/mock-mcp>
 
@@ -190,4 +190,4 @@ Hoặc đơn giản: `nohup mock-mcp serve > mock-mcp.log 2>&1 &`, hay dùng `tm
 
 ### English summary
 
-`mock-mcp` packages the Acme Enterprise Mock Suite (Next.js UI + REST API + MCP server with 119 tools, bearer API-key auth) as a pip-installable service. **Storage defaults to a zero-config SQLite file (`~/.mock-mcp/mock-mcp.db`); PostgreSQL remains fully supported via `DATABASE_URL=postgresql://…`.** Requirements: Python 3.9+, Node.js 22.13+ for the default SQLite mode (Node.js 20+ with PostgreSQL). Run `pip install mock-mcp && mock-mcp serve` — the first start creates and seeds the database automatically. Open <http://localhost:3050>, sign in with the full-access demo key and connect any MCP client to `http://localhost:3050/api/mcp` with `Authorization: Bearer <api-key>`.
+`mock-mcp` packages the Acme Enterprise Mock Suite (Next.js UI + REST API + MCP server with 166 tools, bearer API-key auth) as a pip-installable service. **Storage defaults to a zero-config SQLite file (`~/.mock-mcp/mock-mcp.db`); PostgreSQL remains fully supported via `DATABASE_URL=postgresql://…`.** Requirements: Python 3.9+, Node.js 22.13+ for the default SQLite mode (Node.js 20+ with PostgreSQL). Run `pip install mock-mcp && mock-mcp serve` — the first start creates and seeds the database automatically. Open <http://localhost:3050>, sign in with the full-access demo key and connect any MCP client to `http://localhost:3050/api/mcp` with `Authorization: Bearer <api-key>`.

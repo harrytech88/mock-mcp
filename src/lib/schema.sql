@@ -2,6 +2,9 @@
 -- Safe to re-run: drops and recreates all tables.
 
 DROP TABLE IF EXISTS
+  cp_assessment_items, cp_assessments, cp_competencies,
+  rm_bookings, rm_rooms,
+  trn_exam_results, trn_enrollments, trn_classes, trn_exams, trn_courses, trn_trainers,
   idn_events, idn_app_assignments, idn_apps, idn_group_members, idn_groups,
   crm_activities, crm_opportunities, crm_leads, crm_contacts, crm_accounts,
   hr_time_off,
@@ -423,6 +426,178 @@ CREATE TABLE crm_activities (
   owner_email     TEXT,
   notes           TEXT NOT NULL DEFAULT '',
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ───────────────────────────── Employee competency assessment ─────────────────────────────
+CREATE TABLE cp_competencies (
+  id           SERIAL PRIMARY KEY,
+  code         TEXT UNIQUE NOT NULL,
+  name         TEXT NOT NULL,
+  category     TEXT NOT NULL DEFAULT 'technical', -- technical | behavioral | leadership | domain
+  job_family   TEXT NOT NULL DEFAULT 'all', -- all | engineering | sales | people | finance | product | it | leadership
+  description  TEXT NOT NULL DEFAULT '',
+  target_level INT NOT NULL DEFAULT 3, -- required level on the 1-5 scale
+  weight       NUMERIC(5,1) NOT NULL DEFAULT 1,
+  course_codes JSONB NOT NULL DEFAULT '[]', -- training courses recommended when the rating is below target
+  status       TEXT NOT NULL DEFAULT 'active', -- active | archived
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE cp_assessments (
+  id                 SERIAL PRIMARY KEY,
+  employee_email     TEXT NOT NULL,
+  reviewer_email     TEXT NOT NULL,
+  period             TEXT NOT NULL, -- e.g. 2026-H2
+  review_type        TEXT NOT NULL DEFAULT 'annual', -- annual | mid_year | probation | ojt_review | quarterly
+  status             TEXT NOT NULL DEFAULT 'draft', -- draft | self_submitted | manager_reviewed | finalized
+  due_date           DATE,
+  overall_score      NUMERIC(4,2),
+  overall_level      TEXT,
+  strengths          TEXT NOT NULL DEFAULT '',
+  gaps               TEXT NOT NULL DEFAULT '',
+  development_plan   TEXT NOT NULL DEFAULT '',
+  self_comment       TEXT NOT NULL DEFAULT '',
+  reviewer_comment   TEXT NOT NULL DEFAULT '',
+  self_submitted_at  TIMESTAMPTZ,
+  manager_reviewed_at TIMESTAMPTZ,
+  finalized_at       TIMESTAMPTZ,
+  finalized_by       TEXT,
+  created_by         TEXT,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (employee_email, period)
+);
+
+CREATE TABLE cp_assessment_items (
+  id               SERIAL PRIMARY KEY,
+  assessment_id    INT NOT NULL REFERENCES cp_assessments(id) ON DELETE CASCADE,
+  competency_id    INT NOT NULL REFERENCES cp_competencies(id),
+  target_level     INT NOT NULL DEFAULT 3, -- snapshot of the competency target when the assessment was created
+  weight           NUMERIC(5,1) NOT NULL DEFAULT 1,
+  self_rating      INT, -- 1..5
+  manager_rating   INT, -- 1..5
+  final_rating     INT, -- 1..5 (manager rating, optionally calibrated)
+  self_comment     TEXT NOT NULL DEFAULT '',
+  manager_comment  TEXT NOT NULL DEFAULT '',
+  UNIQUE (assessment_id, competency_id)
+);
+
+-- ───────────────────────────── Meeting room booking ─────────────────────────────
+CREATE TABLE rm_rooms (
+  id          SERIAL PRIMARY KEY,
+  name        TEXT UNIQUE NOT NULL,
+  location    TEXT NOT NULL DEFAULT '',
+  capacity    INT NOT NULL DEFAULT 4, -- max seats
+  open_time   TEXT NOT NULL DEFAULT '08:30', -- HH:MM on a 30-minute grid
+  close_time  TEXT NOT NULL DEFAULT '17:30', -- HH:MM on a 30-minute grid (end of the last bookable block)
+  amenities   JSONB NOT NULL DEFAULT '[]',
+  description TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL DEFAULT 'active', -- active | maintenance | inactive
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE rm_bookings (
+  id              SERIAL PRIMARY KEY,
+  room_id         INT NOT NULL REFERENCES rm_rooms(id) ON DELETE CASCADE,
+  title           TEXT NOT NULL,
+  purpose         TEXT NOT NULL DEFAULT '',
+  organizer_email TEXT NOT NULL,
+  attendees       JSONB NOT NULL DEFAULT '[]',
+  booking_date    DATE NOT NULL,
+  start_time      TEXT NOT NULL, -- HH:MM on a 30-minute boundary
+  end_time        TEXT NOT NULL, -- HH:MM on a 30-minute boundary (exclusive)
+  status          TEXT NOT NULL DEFAULT 'confirmed', -- confirmed | cancelled
+  cancel_reason   TEXT NOT NULL DEFAULT '',
+  created_by      TEXT,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX rm_bookings_room_date_idx ON rm_bookings (room_id, booking_date);
+
+-- ───────────────────────────── Training (LMS) ─────────────────────────────
+CREATE TABLE trn_trainers (
+  email            TEXT PRIMARY KEY,
+  trainer_role     TEXT NOT NULL, -- master_trainer | trainer_officer
+  specialization   TEXT NOT NULL DEFAULT '',
+  years_experience INT NOT NULL DEFAULT 0,
+  bio              TEXT NOT NULL DEFAULT '',
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE trn_courses (
+  id             SERIAL PRIMARY KEY,
+  code           TEXT UNIQUE NOT NULL,
+  title          TEXT NOT NULL,
+  description    TEXT NOT NULL DEFAULT '',
+  audience       TEXT NOT NULL DEFAULT 'employee', -- fresher | ojt | employee
+  category       TEXT NOT NULL DEFAULT 'General',
+  duration_hours INT NOT NULL DEFAULT 0,
+  status         TEXT NOT NULL DEFAULT 'active', -- active | draft | archived
+  created_by     TEXT,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE trn_exams (
+  id               SERIAL PRIMARY KEY,
+  course_id        INT NOT NULL REFERENCES trn_courses(id) ON DELETE CASCADE,
+  title            TEXT NOT NULL,
+  kind             TEXT NOT NULL DEFAULT 'quiz', -- quiz | midterm | practical | final
+  sequence_no      INT NOT NULL DEFAULT 1,
+  weight           NUMERIC(5,1) NOT NULL DEFAULT 0, -- contribution to the course score (%)
+  max_score        NUMERIC(5,1) NOT NULL DEFAULT 100,
+  pass_score       NUMERIC(5,1) NOT NULL DEFAULT 70,
+  duration_minutes INT NOT NULL DEFAULT 60,
+  instructions     TEXT NOT NULL DEFAULT '',
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE trn_classes (
+  id                    SERIAL PRIMARY KEY,
+  code                  TEXT UNIQUE NOT NULL,
+  name                  TEXT NOT NULL,
+  course_id             INT NOT NULL REFERENCES trn_courses(id) ON DELETE CASCADE,
+  status                TEXT NOT NULL DEFAULT 'planned', -- planned | ongoing | completed | cancelled
+  start_date            DATE NOT NULL,
+  end_date              DATE NOT NULL,
+  mode                  TEXT NOT NULL DEFAULT 'onsite', -- onsite | online | hybrid
+  location              TEXT NOT NULL DEFAULT '',
+  max_seats             INT NOT NULL DEFAULT 20,
+  master_trainer_email  TEXT NOT NULL REFERENCES trn_trainers(email),
+  trainer_officer_email TEXT NOT NULL REFERENCES trn_trainers(email),
+  created_by            TEXT,
+  created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE trn_enrollments (
+  id             SERIAL PRIMARY KEY,
+  class_id       INT NOT NULL REFERENCES trn_classes(id) ON DELETE CASCADE,
+  trainee_email  TEXT NOT NULL,
+  trainee_type   TEXT NOT NULL, -- fresher | ojt | employee (must match the course audience)
+  status         TEXT NOT NULL DEFAULT 'enrolled', -- enrolled | in_progress | completed | dropped
+  enrolled_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  completed_at   TIMESTAMPTZ,
+  certificate_no TEXT,
+  UNIQUE (class_id, trainee_email)
+);
+
+CREATE TABLE trn_exam_results (
+  id            SERIAL PRIMARY KEY,
+  exam_id       INT NOT NULL REFERENCES trn_exams(id) ON DELETE CASCADE,
+  class_id      INT NOT NULL REFERENCES trn_classes(id) ON DELETE CASCADE,
+  trainee_email TEXT NOT NULL,
+  attempt_no    INT NOT NULL DEFAULT 1,
+  score         NUMERIC(5,1),
+  result        TEXT NOT NULL DEFAULT 'pending', -- passed | failed | absent | pending
+  graded_by     TEXT,
+  note          TEXT NOT NULL DEFAULT '',
+  recorded_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (exam_id, class_id, trainee_email, attempt_no)
 );
 
 -- ───────────────────────────── Okta-style Identity ─────────────────────────────

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * End-to-end smoke test for the Acme Enterprise Mock Suite.
- * Exercises the MCP endpoint (all 13 tool groups, mutations included), the REST API,
+ * Exercises the MCP endpoint (all 16 tool groups, mutations included), the REST API,
  * every UI route and the stdio bridge against a running server.
  *
  * Usage:  npm run smoke            (server must be running on http://localhost:3050)
@@ -121,11 +121,19 @@ async function main() {
   const roInit = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '1' } });
   check('initialize instructions include key name, owner and granted scopes', /Read-only analyst/.test(roInit.result.instructions) && /priya\.sharma@acme\.com/.test(roInit.result.instructions) && /Granted scopes:/.test(roInit.result.instructions));
   const roMe = await http('GET', '/api/auth/me');
-  check('read-only key: owner is Priya and becomes the default actor', roMe.json?.owner?.email === 'priya.sharma@acme.com' && roMe.json?.scopes?.length === 13);
+  check('read-only key: owner is Priya and becomes the default actor', roMe.json?.owner?.email === 'priya.sharma@acme.com' && roMe.json?.scopes?.length === 16);
   const roDigest = await tool('workspace_digest', {});
   check('read-only key: default actor for tools = key owner (Priya)', roDigest.isError === false && roDigest.data?.user?.email === 'priya.sharma@acme.com', roDigest.text?.slice(0, 140));
   const roMail = await tool('mail_list_folders', {});
   check('read-only key: mailbox defaults to key owner (Priya)', roMail.isError === false && Array.isArray(roMail.data));
+  const roTraining = await tool('training_summary', {});
+  check('read-only key: training:read scope allows training tools', roTraining.isError === false && roTraining.data?.courses?.total === 8, roTraining.text?.slice(0, 140));
+  const roRooms = await tool('rooms_list', {});
+  check('read-only key: rooms:read scope allows room tools', roRooms.isError === false && Array.isArray(roRooms.data) && roRooms.data.length === 9);
+  const roComp = await tool('competency_summary', {});
+  check('read-only key: competency:read scope allows competency tools', roComp.isError === false && roComp.data?.competencies?.total === 13);
+  const roTrainingWrite = await tool('training_create_course', { code: 'RO-999', title: 'should be forbidden' });
+  check('read-only key: training write tool → isError Forbidden (training:write)', roTrainingWrite.isError === true && /training:write/.test(roTrainingWrite.text), roTrainingWrite.text);
   const roKeys = await http('GET', '/api/keys');
   check('read-only key cannot manage API keys → 403 admin', roKeys.status === 403 && roKeys.json?.requiredScope === 'admin');
   // sales assistant key
@@ -156,7 +164,7 @@ async function main() {
   check('ping returns {}', ping.result && Object.keys(ping.result).length === 0);
   const list = await rpc('tools/list');
   const tools = list.result?.tools || [];
-  check('tools/list returns >= 110 tools', tools.length >= 110, `got ${tools.length}`);
+  check('tools/list returns >= 166 tools', tools.length >= 166, `got ${tools.length}`);
   check('every tool has name, description and object inputSchema', tools.every((t) => t.name && t.description && t.inputSchema?.type === 'object'));
   check('tool names are unique', new Set(tools.map((t) => t.name)).size === tools.length);
   const names = new Set(tools.map((t) => t.name));
@@ -377,7 +385,7 @@ async function main() {
   // ── Workday-style people ────────────────────────────────────
   console.log('\nWorkday-style people');
   const emps = await tool('people_list_employees', { department: 'Engineering' });
-  check('people_list_employees filters by department', emps.data?.length === 4 && emps.data.some((e) => e.email === 'priya.sharma@acme.com') && !emps.data.some((e) => e.department !== 'Engineering'), `got ${emps.data?.length}`);
+  check('people_list_employees filters by department', emps.data?.length === 8 && emps.data.some((e) => e.email === 'priya.sharma@acme.com') && emps.data.some((e) => e.email === 'lucas.meyer@acme.com') && !emps.data.some((e) => e.department !== 'Engineering'), `got ${emps.data?.length}`);
   const emp = await tool('people_get_employee', { email: 'alex.chen@acme.com' });
   check('people_get_employee returns manager + reports', emp.data?.manager?.email === 'meera.nair@acme.com' && emp.data?.directReportsList?.length === 4);
   const mon = nextWeekday(new Date(), 120, 1);
@@ -438,11 +446,184 @@ async function main() {
   const idnEvents = await tool('identity_list_events', { limit: 10 });
   check('identity_list_events records audit trail', idnEvents.data?.some((e) => e.eventType === 'group.lifecycle.create' && e.target === grpName));
 
+  // ── Training management (LMS) ───────────────────────────────
+  console.log('\nTraining management');
+  const tSum = await tool('training_summary', {});
+  check('training_summary reports courses, classes, enrollments and trainers', tSum.data?.courses?.total === 8 && tSum.data?.courses?.fresher === 3 && tSum.data?.courses?.ojt === 2 && tSum.data?.courses?.employee === 3 && tSum.data?.classes?.total === 8 && tSum.data?.enrollments?.total === 19 && tSum.data?.enrollments?.completed === 10 && tSum.data?.trainers?.masterTrainers === 6 && tSum.data?.trainers?.trainerOfficers === 3, tSum.text?.slice(0, 240));
+  const tFresher = await tool('training_list_courses', { audience: 'fresher' });
+  check('training_list_courses filters by audience', tFresher.data?.length === 3 && tFresher.data.every((c) => c.audience === 'fresher'), `got ${tFresher.data?.length}`);
+  const tDraft = await tool('training_list_courses', { status: 'draft' });
+  check('training_list_courses filters by status', tDraft.data?.length === 1 && tDraft.data[0]?.code === 'FR-103');
+  const fr101 = await tool('training_get_course', { course: 'FR-101' });
+  check('FR-101 has 4 exams incl. one final and total weight 100', fr101.data?.exams?.length === 4 && fr101.data.exams.filter((e) => e.isFinal).length === 1 && fr101.data.totalWeight === 100 && fr101.data.classes.length === 2, fr101.text?.slice(0, 200));
+  const trainersList = await tool('training_list_trainers', { role: 'master_trainer' });
+  check('training_list_trainers filters by role', trainersList.data?.length === 6 && trainersList.data.every((t) => t.trainerRole === 'master_trainer'));
+  const classesList = await tool('training_list_classes', { status: 'completed' });
+  check('training_list_classes filters by status', classesList.data?.length === 3, `got ${classesList.data?.length}`);
+  const allClasses = await tool('training_list_classes', {});
+  const fr101Class = allClasses.data.find((c) => c.code === 'FR-101-2026-11');
+  const fr101Detail = await tool('training_get_class', { classId: fr101Class.id });
+  const minhTrainee = fr101Detail.data?.trainees?.find((t) => t.email === 'minh.tran@acme.com');
+  check('FR-101-2026-11 has Master Trainer + Trainer Officer and 3 completed trainees with certificates', fr101Detail.data?.masterTrainer?.email === 'priya.sharma@acme.com' && fr101Detail.data?.trainerOfficer?.email === 'emily.zhang@acme.com' && fr101Detail.data?.stats?.completedCount === 3 && fr101Detail.data.trainees.every((t) => t.certificateNo && t.status === 'completed'), fr101Detail.text?.slice(0, 200));
+  check('Minh practical retake recorded as attempt #2 and passed', minhTrainee?.progress?.exams?.find((e) => e.kind === 'practical')?.attempts === 2 && minhTrainee.progress.exams.find((e) => e.kind === 'practical').passed === true && minhTrainee.progress.passedExams === 4);
+  const lucasTr = await tool('training_get_transcript', { email: 'lucas.meyer@acme.com' });
+  check('lucas transcript shows completed bootcamp with certificate', lucasTr.data?.summary?.enrollments === 2 && lucasTr.data?.summary?.completed === 1 && lucasTr.data?.summary?.certificates?.length === 1 && /^ACME-\d{4}-FR101-\d{4}$/.test(lucasTr.data.summary.certificates[0].certificateNo || ''), lucasTr.text?.slice(0, 240));
+
+  const TCODE = `SMK-${TS.toUpperCase()}`;
+  const tCourse = await tool('training_create_course', { code: TCODE, title: `Smoke course ${TS}`, audience: 'fresher', durationHours: 10, actor: 'priya.sharma@acme.com' });
+  check('training_create_course auto-creates a default final exam (weight 100)', tCourse.isError === false && tCourse.data?.exams?.length === 1 && tCourse.data.exams[0].isFinal === true && tCourse.data.exams[0].weight === 100, tCourse.text?.slice(0, 220));
+  const tQuiz = await tool('training_create_exam', { course: TCODE, title: 'Smoke quiz', kind: 'quiz', weight: 20, passScore: 60, durationMinutes: 30 });
+  check('training_create_exam adds quiz with next sequence', tQuiz.data?.sequenceNo === 2 && tQuiz.data?.passScore === 60, tQuiz.text?.slice(0, 200));
+  const finalExamId = tCourse.data.exams[0].id;
+  const tDelFinal = await tool('training_delete_exam', { examId: finalExamId });
+  check('deleting the only final exam is rejected', tDelFinal.isError === true && /final/i.test(tDelFinal.text), tDelFinal.text);
+  const tKindFinal = await tool('training_update_exam', { examId: finalExamId, kind: 'quiz' });
+  check('changing the only final exam to another kind is rejected', tKindFinal.isError === true, tKindFinal.text);
+  const tBadExam = await tool('training_create_exam', { course: TCODE, title: 'Bad', passScore: 150, maxScore: 100 });
+  check('passScore > maxScore rejected', tBadExam.isError === true);
+  const tBadMaster = await tool('training_create_class', { course: TCODE, code: `${TCODE}-01`, name: 'Bad master', startDate: '2027-02-01', endDate: '2027-02-10', masterTrainer: 'emily.zhang@acme.com', trainerOfficer: 'sarah.kim@acme.com' });
+  check('class creation enforces Master Trainer role', tBadMaster.isError === true && /master_trainer/.test(tBadMaster.text), tBadMaster.text);
+  const tSame = await tool('training_create_class', { course: TCODE, code: `${TCODE}-01`, name: 'Same person', startDate: '2027-02-01', endDate: '2027-02-10', masterTrainer: 'priya.sharma@acme.com', trainerOfficer: 'priya.sharma@acme.com' });
+  check('Master Trainer and Trainer Officer must be different people', tSame.isError === true, tSame.text);
+  const tClass = await tool('training_create_class', { course: TCODE, code: `${TCODE}-01`, name: 'Smoke class', startDate: '2027-02-01', endDate: '2027-02-10', masterTrainer: 'priya.sharma@acme.com', trainerOfficer: 'emily.zhang@acme.com', maxSeats: 2, actor: 'priya.sharma@acme.com' });
+  check('training_create_class creates class with valid trainers', tClass.isError === false && tClass.data?.masterTrainer?.email === 'priya.sharma@acme.com' && tClass.data?.trainerOfficer?.email === 'emily.zhang@acme.com' && tClass.data?.stats?.seatsLeft === 2, tClass.text?.slice(0, 200));
+  const tWrongAud = await tool('training_add_trainee', { classId: tClass.data.id, email: 'alex.chen@acme.com' });
+  check('addTrainee rejects employee whose type does not match course audience', tWrongAud.isError === true && /audience/.test(tWrongAud.text), tWrongAud.text);
+  const tAdd1 = await tool('training_add_trainee', { classId: tClass.data.id, email: 'lucas.meyer@acme.com' });
+  const tAdd2 = await tool('training_add_trainee', { classId: tClass.data.id, email: 'minh.tran@acme.com' });
+  check('trainees matching the audience are enrolled', tAdd1.isError === false && tAdd2.isError === false && tAdd1.data?.trainees?.some((t) => t.email === 'lucas.meyer@acme.com' && t.traineeType === 'fresher') && tAdd2.data?.stats?.traineeCount === 2, tAdd1.text?.slice(0, 200));
+  const tFull = await tool('training_add_trainee', { classId: tClass.data.id, email: 'ethan.wright@acme.com' });
+  check('enrolling beyond maxSeats is rejected', tFull.isError === true && /full/i.test(tFull.text), tFull.text);
+  const tOver = await tool('training_record_exam_result', { examId: tQuiz.data.id, classId: tClass.data.id, traineeEmail: 'lucas.meyer@acme.com', score: 120 });
+  check('exam score above maxScore rejected', tOver.isError === true);
+  const tFail = await tool('training_record_exam_result', { examId: tQuiz.data.id, classId: tClass.data.id, traineeEmail: 'lucas.meyer@acme.com', score: 50, actor: 'emily.zhang@acme.com' });
+  check('failed quiz recorded as failed attempt', tFail.data?.result?.result === 'failed' && tFail.data?.enrollment?.status === 'in_progress', tFail.text?.slice(0, 200));
+  const tPass = await tool('training_record_exam_result', { examId: tQuiz.data.id, classId: tClass.data.id, traineeEmail: 'lucas.meyer@acme.com', score: 80, actor: 'emily.zhang@acme.com' });
+  check('retake increments attempt_no and passes', tPass.data?.result?.result === 'passed' && tPass.data?.result?.attemptNo === 2 && tPass.data?.progress?.passedExams === 1, tPass.text?.slice(0, 200));
+  const tFinal = await tool('training_record_exam_result', { examId: finalExamId, classId: tClass.data.id, traineeEmail: 'lucas.meyer@acme.com', score: 75, actor: 'priya.sharma@acme.com' });
+  check('passing all exams completes enrollment with certificate number', tFinal.data?.enrollment?.status === 'completed' && tFinal.data?.enrollment?.certificateNo?.startsWith(`ACME-${new Date().getFullYear()}-`) && /SMK/.test(tFinal.data.enrollment.certificateNo), tFinal.text?.slice(0, 240));
+  const tTr2 = await tool('training_get_transcript', { email: 'lucas.meyer@acme.com' });
+  check('transcript includes the new course certificate', tTr2.data?.summary?.certificates?.some((c) => c.courseCode === TCODE), tTr2.text?.slice(0, 200));
+  const tDelCourseBusy = await tool('training_delete_course', { course: TCODE });
+  check('course with classes cannot be deleted', tDelCourseBusy.isError === true && /class/i.test(tDelCourseBusy.text), tDelCourseBusy.text);
+  await tool('training_delete_class', { classId: tClass.data.id });
+  const tDelCourse = await tool('training_delete_course', { course: TCODE });
+  const tGone = await tool('training_list_courses', { q: TCODE });
+  check('class and course deleted', tDelCourse.isError === false && Array.isArray(tGone.data) && tGone.data.length === 0, tDelCourse.text?.slice(0, 160));
+
+  // ── Meeting room booking ────────────────────────────────────
+  console.log('\nMeeting room booking');
+  const ymdLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const localToday = ymdLocal(new Date());
+  const tomorrow = ymdLocal(new Date(Date.now() + 86400000));
+  const rSum = await tool('rooms_summary', {});
+  check('rooms_summary reports rooms, today bookings and utilization', rSum.data?.rooms?.total === 9 && rSum.data?.rooms?.active === 8 && rSum.data?.rooms?.maintenance === 1 && rSum.data?.rooms?.totalSeats === 110 && rSum.data?.today?.bookings >= 7 && typeof rSum.data?.today?.utilization === 'number', rSum.text?.slice(0, 260));
+  const rList = await tool('rooms_list', {});
+  const marina = rList.data?.find((r) => r.name === 'Marina');
+  const titan = rList.data?.find((r) => r.name === 'Titan');
+  check('rooms_list returns rooms with max seats and 30-minute opening hours', rList.data?.length === 9 && marina?.openTime === '08:30' && marina?.closeTime === '11:00' && marina?.slotsPerDay === 5 && marina?.capacity === 6 && titan?.status === 'maintenance', JSON.stringify(marina));
+  const avTom = await tool('rooms_availability', { date: tomorrow });
+  const marinaAv = avTom.data?.rooms?.find((r) => r.room.name === 'Marina');
+  check('availability: Marina is 5 blocks (08:30–11:00) with 3 free tomorrow', marinaAv?.totalSlots === 5 && marinaAv?.freeSlots === 3 && marinaAv?.slots?.[0]?.startTime === '08:30' && marinaAv?.slots?.[4]?.endTime === '11:00' && marinaAv?.booked?.length === 1, JSON.stringify(marinaAv?.slots?.map((sl) => [sl.startTime, sl.available])));
+  const rName = `Smoke Room ${TS}`;
+  const newRoom = await tool('rooms_create', { name: rName, capacity: 3, location: 'Smoke HQ', openTime: '8:30', closeTime: '11:00', amenities: ['tv', 'whiteboard'], actor: 'alex.chen@acme.com' });
+  check('rooms_create normalizes opening hours and computes 5 blocks/day', newRoom.isError === false && newRoom.data?.openTime === '08:30' && newRoom.data?.closeTime === '11:00' && newRoom.data?.slotsPerDay === 5, newRoom.text?.slice(0, 220));
+  const badRoomHours = await tool('rooms_create', { name: `Bad ${TS}`, capacity: 2, openTime: '08:45', closeTime: '11:00' });
+  check('room opening hours off the 30-minute grid rejected', badRoomHours.isError === true && /30-minute|boundary|:00|:30/i.test(badRoomHours.text), badRoomHours.text);
+  const roomId = newRoom.data.id;
+  const offGrid = await tool('rooms_create_booking', { room: roomId, title: 'Off grid', date: tomorrow, startTime: '09:15', endTime: '10:00', organizer: 'alex.chen@acme.com' });
+  check('booking start off the 30-minute grid rejected', offGrid.isError === true, offGrid.text);
+  const afterClose = await tool('rooms_create_booking', { room: roomId, title: 'After close', date: tomorrow, startTime: '10:30', endTime: '11:30', organizer: 'alex.chen@acme.com' });
+  check('booking outside opening hours rejected', afterClose.isError === true && /opening hours/i.test(afterClose.text), afterClose.text);
+  const overCap = await tool('rooms_create_booking', { room: roomId, title: 'Too many', date: tomorrow, startTime: '09:00', endTime: '10:00', organizer: 'alex.chen@acme.com', attendees: ['priya.sharma@acme.com', 'marcus.johnson@acme.com', 'emily.zhang@acme.com'] });
+  check('booking with organizer + attendees above max seats rejected', overCap.isError === true && /3/.test(overCap.text), overCap.text);
+  const stranger = await tool('rooms_create_booking', { room: roomId, title: 'Stranger', date: tomorrow, startTime: '09:00', endTime: '10:00', organizer: 'nobody@nowhere.com' });
+  check('organizer must be a directory account', stranger.isError === true && /directory|user|not found/i.test(stranger.text), stranger.text);
+  const pastDate = await tool('rooms_create_booking', { room: roomId, title: 'Past', date: ymdLocal(new Date(Date.now() - 86400000)), startTime: '09:00', endTime: '10:00', organizer: 'alex.chen@acme.com' });
+  check('booking in the past rejected', pastDate.isError === true, pastDate.text);
+  const bk1 = await tool('rooms_create_booking', { room: roomId, title: 'Smoke sync', date: tomorrow, startTime: '08:30', endTime: '10:00', organizer: 'alex.chen@acme.com', attendees: ['priya.sharma@acme.com'], purpose: 'Smoke test', actor: 'alex.chen@acme.com' });
+  check('booking created with account, attendee list, duration and seats left', bk1.isError === false && bk1.data?.startTime === '08:30' && bk1.data?.endTime === '10:00' && bk1.data?.durationMinutes === 90 && bk1.data?.participantCount === 2 && bk1.data?.seatsLeft === 1 && bk1.data?.organizerEmail === 'alex.chen@acme.com' && bk1.data?.attendeeDetails?.length === 1, bk1.text?.slice(0, 240));
+  const roomOverlap = await tool('rooms_create_booking', { room: roomId, title: 'Overlap', date: tomorrow, startTime: '09:30', endTime: '10:30', organizer: 'priya.sharma@acme.com' });
+  check('overlapping booking in the same room rejected (409)', roomOverlap.isError === true && /already booked/i.test(roomOverlap.text), roomOverlap.text);
+  const bk2 = await tool('rooms_create_booking', { room: roomId, title: 'Back-to-back', date: tomorrow, startTime: '10:00', endTime: '11:00', organizer: 'priya.sharma@acme.com' });
+  check('back-to-back booking allowed', bk2.isError === false && bk2.data?.startTime === '10:00' && bk2.data?.endTime === '11:00', bk2.text?.slice(0, 200));
+  const updBk = await tool('rooms_update_booking', { bookingId: bk1.data.id, startTime: '08:30', endTime: '09:30', attendees: ['priya.sharma@acme.com', 'marcus.johnson@acme.com'], title: 'Smoke sync (updated)' });
+  check('booking update changes time, attendees and title', updBk.data?.endTime === '09:30' && updBk.data?.participantCount === 3 && updBk.data?.title === 'Smoke sync (updated)', updBk.text?.slice(0, 220));
+  const narrow = await tool('rooms_update', { room: roomId, closeTime: '10:00' });
+  check('room update conflicting with upcoming bookings rejected', narrow.isError === true && /conflict/i.test(narrow.text), narrow.text);
+  const maint = await tool('rooms_update', { room: roomId, status: 'maintenance' });
+  check('setting room to maintenance with upcoming bookings rejected', maint.isError === true, maint.text);
+  const canc = await tool('rooms_cancel_booking', { bookingId: bk2.data.id, actor: 'priya.sharma@acme.com', reason: 'Smoke cancel' });
+  check('cancelling a booking keeps record with reason', canc.data?.status === 'cancelled' && canc.data?.cancelReason === 'Smoke cancel', canc.text?.slice(0, 200));
+  const updCanc = await tool('rooms_update_booking', { bookingId: bk2.data.id, title: 'x' });
+  check('cancelled booking cannot be updated', updCanc.isError === true, updCanc.text);
+  const bk3 = await tool('rooms_create_booking', { room: roomId, title: 'Reuse freed slot', date: tomorrow, startTime: '10:00', endTime: '10:30', attendees: ['marcus.johnson@acme.com'] });
+  check('cancelled slot is free again; organizer defaults to acting account', bk3.isError === false && bk3.data?.startTime === '10:00' && bk3.data?.organizerEmail === 'alex.chen@acme.com', bk3.text?.slice(0, 220));
+  const avRoom = await tool('rooms_availability', { date: tomorrow, minCapacity: 1, amenities: ['tv'] });
+  const trAv = avRoom.data?.rooms?.find((r) => r.room.name === rName);
+  check('availability reflects booked blocks (08:30–09:30 and 10:00–10:30 busy)', trAv?.freeSlots === 2 && trAv.slots[2].available === true && trAv.slots[3].available === false && trAv.slots[4].available === true, JSON.stringify(trAv?.slots?.map((sl) => [sl.startTime, sl.available])));
+  const tomBookings = await tool('rooms_list_bookings', { date: tomorrow, room: 'Marina' });
+  check('rooms_list_bookings filters by date and room', tomBookings.data?.length === 1 && tomBookings.data[0]?.title === 'Interview debrief — Staff Engineer' && tomBookings.data[0]?.attendees?.length === 3, JSON.stringify(tomBookings.data?.map((b) => b.title)));
+  await tool('rooms_cancel_booking', { bookingId: bk1.data.id });
+  await tool('rooms_cancel_booking', { bookingId: bk3.data.id });
+  const inact = await tool('rooms_update', { room: roomId, status: 'inactive' });
+  check('room can be deactivated once no upcoming confirmed bookings remain', inact.data?.status === 'inactive', inact.text?.slice(0, 160));
+  const delRoom = await tool('rooms_delete', { room: roomId });
+  check('room with booking history cannot be deleted', delRoom.isError === true && /booking/i.test(delRoom.text), delRoom.text);
+
+  // ── Employee competency assessment ──────────────────────────
+  console.log('\nEmployee competency');
+  const cSum = await tool('competency_summary', {});
+  check('competency_summary reports framework and assessment pipeline', cSum.data?.competencies?.total === 13 && cSum.data?.assessments?.total === 11 && cSum.data?.assessments?.finalized === 5 && cSum.data?.assessments?.draft === 1 && cSum.data?.assessments?.selfSubmitted === 2 && cSum.data?.assessments?.managerReviewed === 3 && cSum.data?.assessments?.avgOverallScore > 3 && cSum.data?.assessments?.avgOverallScore < 4.5, cSum.text?.slice(0, 300));
+  const cTech = await tool('competency_list_competencies', { category: 'technical' });
+  check('competency_list_competencies filters by category', cTech.data?.length === 6 && cTech.data.every((c) => c.category === 'technical'), `got ${cTech.data?.length}`);
+  const lucasAs = await tool('competency_list_assessments', { employee: 'lucas.meyer@acme.com', period: '2026-H2' });
+  const lucasAsDetail = await tool('competency_get_assessment', { assessmentId: lucasAs.data[0]?.id });
+  const recCodes = (lucasAsDetail.data?.recommendedCourses || []).map((c) => c.code).sort();
+  check('Lucas finalized assessment: weighted 3.2 Proficient and 3 recommended courses', lucasAsDetail.data?.overallScore === 3.2 && lucasAsDetail.data?.overallLevel === 'Proficient' && lucasAsDetail.data?.items?.length === 10 && recCodes.join(',') === 'EMP-302,FR-103,OJT-201', JSON.stringify({ s: lucasAsDetail.data?.overallScore, l: lucasAsDetail.data?.overallLevel, rec: recCodes }));
+  const diegoProf = await tool('competency_employee_profile', { email: 'diego.morales@acme.com' });
+  const diegoRec = (diegoProf.data?.recommendedCourses || []).map((c) => c.code).sort();
+  check('employee profile: history across periods, latest score and gap-driven courses', diegoProf.data?.assessments?.length === 2 && diegoProf.data?.latestAssessment?.period === '2026-H2' && diegoProf.data.assessments.find((a) => a.period === '2026-H1').overallScore < diegoProf.data.latestAssessment.overallScore && diegoRec.join(',') === 'EMP-301,FR-103', JSON.stringify({ rec: diegoRec, n: diegoProf.data?.assessments?.length }));
+
+  const dupAs = await tool('competency_create_assessment', { employeeEmail: 'olivia.brown@acme.com', period: '2026-H2' });
+  check('duplicate employee + period assessment rejected', dupAs.isError === true, dupAs.text);
+  const newAs = await tool('competency_create_assessment', { employeeEmail: 'olivia.brown@acme.com', period: '2027-H1', reviewType: 'probation', dueDate: '2027-01-31', actor: 'sarah.kim@acme.com' });
+  check('create assessment builds items from employee job family and defaults reviewer to manager', newAs.isError === false && newAs.data?.status === 'draft' && newAs.data?.items?.length === 6 && newAs.data?.reviewer?.email === 'sarah.kim@acme.com', newAs.text?.slice(0, 260));
+  const asId = newAs.data.id;
+  const mgrEarly = await tool('competency_submit_manager_review', { assessmentId: asId, ratings: newAs.data.items.map((i) => ({ competencyId: i.competencyId, rating: 3 })) });
+  check('manager review before self-assessment rejected', mgrEarly.isError === true, mgrEarly.text);
+  const partialSelf = await tool('competency_submit_self_assessment', { assessmentId: asId, ratings: [{ competencyCode: 'CORE-COMM', rating: 4 }] });
+  check('partial self-assessment rejected (all items required)', partialSelf.isError === true && /Missing/i.test(partialSelf.text), partialSelf.text);
+  const badRating = await tool('competency_submit_self_assessment', { assessmentId: asId, ratings: newAs.data.items.map((i) => ({ competencyId: i.competencyId, rating: 6 })) });
+  check('rating outside 1–5 rejected', badRating.isError === true, badRating.text);
+  const selfOk = await tool('competency_submit_self_assessment', { assessmentId: asId, ratings: newAs.data.items.map((i) => ({ competencyId: i.competencyId, rating: i.code === 'TECH-DATA' ? 2 : 4 })), comment: 'Smoke self', actor: 'olivia.brown@acme.com' });
+  check('self-assessment submitted', selfOk.data?.status === 'self_submitted' && selfOk.data?.progress?.selfRated === 6 && selfOk.data?.items?.every((i) => i.managerRating === null), selfOk.text?.slice(0, 220));
+  const mgrOk = await tool('competency_submit_manager_review', { assessmentId: asId, ratings: newAs.data.items.map((i) => ({ competencyId: i.competencyId, rating: i.code === 'TECH-DATA' ? 2 : 4, comment: i.code === 'TECH-DATA' ? 'Needs SQL practice' : undefined })), strengths: 'Strong communication', gaps: 'TECH-DATA', developmentPlan: 'Take FR-103', actor: 'sarah.kim@acme.com' });
+  check('manager review submitted', mgrOk.data?.status === 'manager_reviewed' && mgrOk.data?.strengths === 'Strong communication', mgrOk.text?.slice(0, 200));
+  const finOk = await tool('competency_finalize_assessment', { assessmentId: asId, actor: 'sarah.kim@acme.com' });
+  check('finalize computes weighted score, level, finalizer and recommended courses', finOk.data?.status === 'finalized' && finOk.data?.overallScore === 3.69 && finOk.data?.overallLevel === 'Proficient' && finOk.data?.finalizedBy === 'sarah.kim@acme.com' && finOk.data?.recommendedCourses?.some((c) => c.code === 'FR-103'), finOk.text?.slice(0, 260));
+  const finAgain = await tool('competency_finalize_assessment', { assessmentId: asId });
+  check('already finalized assessment cannot be finalized again', finAgain.isError === true, finAgain.text);
+  const delFin = await tool('competency_delete_assessment', { assessmentId: asId });
+  check('finalized assessment cannot be deleted', delFin.isError === true, delFin.text);
+  const oliviaProf = await tool('competency_employee_profile', { email: 'olivia.brown@acme.com' });
+  check('employee profile reflects newly finalized assessment', oliviaProf.data?.latestAssessment?.period === '2027-H1' && oliviaProf.data?.skillProfile?.length === 6 && oliviaProf.data?.assessments?.length === 2, oliviaProf.text?.slice(0, 200));
+  const draftAs = await tool('competency_create_assessment', { employeeEmail: 'aisha.khan@acme.com', period: '2027-H1' });
+  const delDraft = await tool('competency_delete_assessment', { assessmentId: draftAs.data?.id });
+  check('draft assessment can be deleted', delDraft.data?.deleted === true, delDraft.text);
+  const CCODE = `SMK-${TS.toUpperCase()}`;
+  const newComp = await tool('competency_create_competency', { code: CCODE, name: 'Smoke competency', category: 'technical', jobFamily: 'all', targetLevel: 3, weight: 1, courseCodes: ['EMP-301'] });
+  check('create competency with recommended course code', newComp.isError === false && newComp.data?.courseCodes?.[0] === 'EMP-301', newComp.text?.slice(0, 200));
+  const badCourse = await tool('competency_create_competency', { code: `${CCODE}-X`, name: 'Bad course', courseCodes: ['NOPE-999'] });
+  check('unknown recommended course code rejected', badCourse.isError === true, badCourse.text);
+  const updComp = await tool('competency_update_competency', { competency: CCODE, status: 'archived', targetLevel: 4 });
+  check('update competency target level and archive', updComp.data?.status === 'archived' && updComp.data?.targetLevel === 4, updComp.text?.slice(0, 200));
+
   // ── REST API ────────────────────────────────────────────────
   console.log('\nREST API');
   const restEndpoints = [
     ['/api/users', (j) => Array.isArray(j) && j.length >= 15],
-    ['/api/dashboard?email=alex.chen@acme.com', (j) => j?.mail && j?.calendar && j?.jira && j?.itsm && j?.crm],
+    ['/api/dashboard?email=alex.chen@acme.com', (j) => j?.mail && j?.calendar && j?.jira && j?.itsm && j?.crm && j?.training && j?.rooms && j?.competency],
     ['/api/mail/folders?mailbox=alex.chen@acme.com', (j) => Array.isArray(j) && j.length === 6],
     ['/api/mail/messages?mailbox=alex.chen@acme.com&folder=inbox', (j) => Array.isArray(j?.messages)],
     ['/api/jira/projects', (j) => Array.isArray(j) && j.length === 4],
@@ -464,6 +645,16 @@ async function main() {
     ['/api/crm/opportunities?openOnly=1', (j) => Array.isArray(j) && j.length > 0],
     ['/api/identity/groups', (j) => Array.isArray(j) && j.length >= 9],
     ['/api/identity/apps', (j) => Array.isArray(j) && j.length === 10],
+    ['/api/training/summary', (j) => j?.courses?.total === 8 && j?.classes?.total === 8],
+    ['/api/training/courses?audience=ojt', (j) => Array.isArray(j) && j.length === 2],
+    ['/api/training/classes', (j) => Array.isArray(j) && j.length === 8],
+    ['/api/training/trainers', (j) => Array.isArray(j) && j.length === 9],
+    ['/api/rooms/summary', (j) => j?.rooms?.total >= 9 && j?.today?.bookings >= 7],
+    ['/api/rooms', (j) => Array.isArray(j) && j.length >= 9 && j.some((r) => r.name === 'Orchard') && j.some((r) => r.name === 'Marina' && r.closeTime === '11:00')],
+    ['/api/rooms/bookings', (j) => Array.isArray(j) && j.length >= 7],
+    ['/api/competency/summary', (j) => j?.competencies?.total === 14 && j?.assessments?.finalized >= 6],
+    ['/api/competency/competencies', (j) => Array.isArray(j) && j.length === 14],
+    ['/api/competency/assessments', (j) => Array.isArray(j) && j.length >= 11],
   ];
   for (const [p, validate] of restEndpoints) {
     const res = await http('GET', p);
@@ -476,7 +667,7 @@ async function main() {
 
   // ── UI routes ───────────────────────────────────────────────
   console.log('\nUI routes');
-  const routes = ['/', '/mail', '/jira', '/sharepoint', '/calendar', '/slack', '/confluence', '/servicenow', '/workday', '/salesforce', '/identity', '/mcp', '/api-keys'];
+  const routes = ['/', '/mail', '/jira', '/sharepoint', '/calendar', '/rooms', '/slack', '/confluence', '/servicenow', '/workday', '/training', '/competency', '/salesforce', '/identity', '/mcp', '/api-keys'];
   for (const r of routes) {
     const res = await fetch(`${BASE}${r}`);
     const html = await res.text();
@@ -567,7 +758,7 @@ async function main() {
         clearTimeout(timer);
         const byId = Object.fromEntries(responses.map((r) => [r.id, r]));
         check('stdio bridge: initialize', byId[1]?.result?.serverInfo?.name === 'acme-enterprise-mock');
-        check('stdio bridge: tools/list', byId[2]?.result?.tools?.length >= 110);
+        check('stdio bridge: tools/list', byId[2]?.result?.tools?.length >= 160);
         child.kill();
         resolve();
       }

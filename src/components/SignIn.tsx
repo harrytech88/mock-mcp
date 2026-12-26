@@ -6,7 +6,7 @@ import { useAuth } from './AuthProvider';
 
 export const DEMO_KEYS = [
   { label: 'Full access — Alex Chen (CTO)', hint: 'All systems, tools and API-key management (scope *)', key: 'acme_live_fa_7Hq2Lm9Xr4Tz8Kp3Wv6Nc1Bd5Gs0Jy' },
-  { label: 'Read-only analyst — Priya Sharma', hint: 'Read every system, no writes (13 read scopes)', key: 'acme_live_ro_3Bn8Vc2Mx6Qa1Zs9Lp4Tf7Hd0Kr5Wu' },
+  { label: 'Read-only analyst — Priya Sharma', hint: 'Read every system, no writes (16 read scopes)', key: 'acme_live_ro_3Bn8Vc2Mx6Qa1Zs9Lp4Tf7Hd0Kr5Wu' },
   { label: 'Sales assistant — James Wilson', hint: 'Mail, calendar, Teams, chat, CRM full; SharePoint & docs read', key: 'acme_live_sa_9Kd4Wm1Pz7Xc3Vb8Nq2Lr6Tf5Hj0Gs' },
 ];
 

@@ -4,7 +4,7 @@ import { requireUser, userMap, getUser } from './directory';
 import { generateApiKey, hashApiKey } from '../auth/crypto';
 import type { AuthContext } from '../auth/context';
 
-export const SCOPE_SYSTEMS = ['workspace', 'directory', 'mail', 'jira', 'sharepoint', 'calendar', 'teams', 'chat', 'docs', 'itsm', 'people', 'crm', 'identity'] as const;
+export const SCOPE_SYSTEMS = ['workspace', 'directory', 'mail', 'jira', 'sharepoint', 'calendar', 'teams', 'chat', 'docs', 'itsm', 'people', 'crm', 'identity', 'training', 'rooms', 'competency'] as const;
 
 export const SCOPE_META: { system: string; label: string; description: string }[] = [
   { system: 'workspace', label: 'Workspace', description: 'Daily digest and cross-system search' },
@@ -20,6 +20,9 @@ export const SCOPE_META: { system: string; label: string; description: string }[
   { system: 'people', label: 'Workday', description: 'Employees and time off' },
   { system: 'crm', label: 'Salesforce', description: 'Accounts, contacts, leads, opportunities, activities' },
   { system: 'identity', label: 'Okta', description: 'Users, groups, SSO apps, audit events' },
+  { system: 'training', label: 'Training', description: 'Courses, exams, classes, trainers, enrollments, results' },
+  { system: 'rooms', label: 'Rooms', description: 'Meeting rooms and 30-minute block bookings' },
+  { system: 'competency', label: 'Competency', description: 'Competency framework and employee assessments' },
 ];
 
 /** Every scope that can be granted (plus wildcards "*" and "<system>:*" and the "admin" scope). */
