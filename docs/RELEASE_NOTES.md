@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Phiên bản mới nhất** | **1.4.0** — Slack conversation tools + mock Telegram (Bot API, bots, chats, updates) (2026-12-27, đã build/test cục bộ, chưa publish PyPI) |
-| **Phiên bản trước** | 1.3.0 — IT Devices (chưa publish) · 1.2.0 — Training/Rooms/Competency (đã publish PyPI) · 1.1.1 — SQLite mặc định · 1.1.0 — xác thực Bearer API key · 1.0.0 — bản đầu tiên |
+| **Phiên bản mới nhất** | **1.4.0** — Slack conversation tools + mock Telegram (Bot API, bots, chats, updates) (2026-12-27, đã publish PyPI) |
+| **Phiên bản trước** | 1.3.0 — IT Devices (gộp trong 1.4.0) · 1.2.0 — Training/Rooms/Competency (đã publish PyPI) · 1.1.1 — SQLite mặc định · 1.1.0 — xác thực Bearer API key · 1.0.0 — bản đầu tiên |
 | **Nền tảng** | Next.js 16.5 (App Router) · React 19 · TypeScript · Node.js ≥ 22.13 (SQLite mặc định) / ≥ 20 (PostgreSQL) |
 | **Lưu trữ** | **SQLite mặc định** (`~/.mock-mcp/mock-mcp.db`, `node:sqlite`) · **PostgreSQL tùy chọn** (`DATABASE_URL=postgresql://…`) |
 | **Cổng mặc định** | `3050` (UI + REST API + MCP endpoint) |
@@ -56,6 +56,7 @@ Bổ sung 7 MCP tools (tổng Slack **18 tools**) và các API/UI tương ứng:
 - API key cũ không có scope `telegram` sẽ không thấy tool `telegram_*` và nhận 403 khi gọi REST `/api/telegram/*`; Bot API `/api/telegram/bot/<token>/<method>` dùng bot token riêng.
 - Schema thay đổi → chạy lại `npm run db:reset` / `mock-mcp seed --yes`.
 - Phiên bản package/app/server nâng lên **1.4.0**.
+- Sửa layout responsive trên toàn bộ UI (kiểm tra Chrome headless 320px–1920px): dashboard/overview, Room Booking, MCP Console, Competency, topbar và toolbar/stat tiles trên mobile không còn tràn ngang.
 
 ## 3. Kiểm thử & phát hành
 
@@ -67,7 +68,7 @@ Bổ sung 7 MCP tools (tổng Slack **18 tools**) và các API/UI tương ứng:
 | Kiểm thử tương tác UI (Chrome headless) trên SQLite | **63/63 thao tác pass**, 0 lỗi console: Slack gửi tin + reaction + edit + delete tombstone tự refresh; Telegram human nhắn UI → Bot API reply → UI hiện tin bot, New chat modal |
 | Seed | 23 users, 3 Telegram bots, 4 chats, 10 messages, 5 pending updates (cùng 63 device assets, 22 tickets, 8 courses...) |
 | Đóng gói PyPI | Build cục bộ `mock_mcp-1.4.0-py3-none-any.whl` (~4.4 MB) + sdist, `twine check` PASSED; cài venv sạch: `mock-mcp version` 1.4.0, UI `/telegram` 200, 204 tool (Slack 18, Telegram 14), 96 tool read-only, Bot API `getMe` ok, `telegram_summary` 3 bots / 4 chats / 5 pending updates |
-| Phát hành PyPI | **Chưa publish 1.4.0** (bản PyPI mới nhất vẫn là 1.2.0). Khi cần phát hành: commit + `git tag v1.4.0 && git push origin v1.4.0` — workflow đã cập nhật kiểm tra 204 tool + Telegram Bot API `getMe` |
+| Phát hành PyPI | **Đã publish 1.4.0** — tag `v1.4.0` → GitHub Actions run [`52065473172`](https://github.com/harrytech88/mock-mcp/actions/runs/52065473172) success (build + test SQLite & PostgreSQL + publish Trusted Publishing) |
 
 ```bash
 # Nâng cấp từ 1.3.x
@@ -135,7 +136,7 @@ Mỗi ticket có mã `PRV-YYYY-NNNN`, nhân viên nhận thiết bị (tài kho�
 | Kiểm thử tương tác UI (Chrome headless) trên SQLite | **51/51 thao tác pass**, 0 lỗi console: dashboard, IT Devices (tạo ticket, chạy trọn 6 bước + email, cancel sau khi gán, quota failure, register/retire/delete asset, hạn mức Priya 3/3 monitor), Training, Rooms, Competency |
 | Seed | 63 device assets, 22 tickets, 45 ticket-asset links, 23 users |
 | Đóng gói PyPI | Build cục bộ `mock_mcp-1.3.0-py3-none-any.whl` (~4.3 MB) + sdist, `twine check` PASSED; cài venv sạch: `mock-mcp version` 1.3.0, serve UI 200, MCP 401 khi thiếu key, 183 tool (17 Devices), 86 tool read-only, `devices_summary` 63 assets/22 tickets |
-| Phát hành PyPI | **Chưa publish 1.3.0** (bản PyPI mới nhất vẫn là 1.2.0). Khi cần phát hành: commit + `git tag v1.3.0 && git push origin v1.3.0` — workflow đã cập nhật kiểm tra 183 tool + `devices_summary` |
+| Phát hành PyPI | **Không publish riêng** — nội dung v1.3.0 được phát hành chung trong `mock-mcp 1.4.0` |
 
 ```bash
 # Nâng cấp từ 1.2.x

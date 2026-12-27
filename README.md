@@ -14,7 +14,7 @@ Bộ mock các hệ thống enterprise phổ biến (Mail/Outlook, Jira, SharePo
 
 | Hạng mục | Trạng thái |
 |---|---|
-| Phiên bản | **v1.4.0** (2026-12-27) — Slack conversation tools + Telegram mock (Bot API, bots, chats, updates) · bản PyPI mới nhất là 1.2.0 (v1.3.0/v1.4.0 chưa publish) |
+| Phiên bản | **v1.4.0** (2026-12-27) — Slack conversation tools + Telegram mock (Bot API, bots, chats, updates) · bản PyPI mới nhất là 1.4.0 |
 | Build | `npm run build` pass — 19 trang UI + 21 route API (Next.js 16.5) |
 | TypeScript | `npm run typecheck` pass (strict) |
 | Smoke test HTTP end-to-end | `npm run smoke` — **406/406 checks pass** trên **cả SQLite (mặc định) và PostgreSQL** |
@@ -23,7 +23,7 @@ Bộ mock các hệ thống enterprise phổ biến (Mail/Outlook, Jira, SharePo
 | Xác thực | Bearer API key bắt buộc cho REST + MCP · 18 system scopes (`…, training, rooms, competency, devices, telegram`) · 5 key mẫu trong seed · quản lý tại `/api-keys`; riêng mock Telegram Bot API dùng bot token trong URL (giống api.telegram.org) |
 | Cơ sở dữ liệu | **SQLite mặc định** (`~/.mock-mcp/mock-mcp.db`, zero-config) · **PostgreSQL tùy chọn** (`DATABASE_URL`) — 59 bảng, cùng schema logic · seed sạch bằng `npm run db:reset` |
 | UI đang chạy | http://localhost:3050 (bản production build) |
-| Phân phối | **PyPI mới nhất: [`mock-mcp` 1.2.0](https://pypi.org/project/mock-mcp/)** — `pip install mock-mcp && mock-mcp serve`; **v1.4.0** đã build wheel/sdist + kiểm thử cục bộ (`mock_mcp-1.4.0-py3-none-any.whl`, chưa publish). Publish qua tag `v*` bởi `.github/workflows/publish-pypi.yml` |
+| Phân phối | **PyPI mới nhất: [`mock-mcp` 1.4.0](https://pypi.org/project/mock-mcp/)** — `pip install mock-mcp && mock-mcp serve`; đã publish `mock_mcp-1.4.0-py3-none-any.whl` + sdist qua tag `v1.4.0` bởi `.github/workflows/publish-pypi.yml` |
 
 **Thay đổi gần nhất**
 
@@ -292,7 +292,7 @@ Quy trình build gồm 5 bước trong `packaging/build-python.sh`: (1) `NEXT_OU
 
 **Tự động hoá:** workflow [`.github/workflows/publish-pypi.yml`](.github/workflows/publish-pypi.yml) — khi push tag `v*` (ví dụ `v1.4.0`), CI build wheel, cài thử vào venv sạch và chạy **matrix 2 database**: (1) **SQLite mặc định** — không đặt `DATABASE_URL`, kiểm tra file `~/.mock-mcp/mock-mcp.db` được tạo + seed; (2) **PostgreSQL** — dùng service container + `DATABASE_URL`. Cả hai leg đều kiểm tra `mock-mcp doctor`, auto-seed, UI 200, MCP 401 khi thiếu key, 204 tool với key Full access, `workspace_digest`, `devices_summary`, `telegram_summary`, Telegram Bot API `getMe`, `jira_create_issue`, `stdio-bridge`, `seed --yes`; sau đó publish lên PyPI qua **Trusted Publishing (OIDC)**. Cần cấu hình một lần trên PyPI: trusted publisher `harrytech88 / mock-mcp / publish-pypi.yml / environment pypi` (hoặc thay bằng secret `PYPI_API_TOKEN`).
 
-> Trạng thái: **PyPI mới nhất vẫn là `mock-mcp 1.2.0`** (tag `v1.2.0` → run [`51910776577`](https://github.com/harrytech88/mock-mcp/actions/runs/51910776577) success). Bản **v1.4.0** đã build `mock_mcp-1.4.0-py3-none-any.whl` + sdist, `twine check` PASSED, cài venv sạch kiểm thử UI `/telegram` 200 / MCP **204 tool** (Slack 18, Telegram 14) / **96 tool** read-only / Bot API `getMe` ok / `telegram_summary` 3 bots, 4 chats, 5 pending updates; **chưa publish** — khi cần phát hành commit + `git tag v1.4.0 && git push origin v1.4.0`.
+> Trạng thái: **PyPI mới nhất là `mock-mcp 1.4.0`** (tag `v1.4.0` → run [`52065473172`](https://github.com/harrytech88/mock-mcp/actions/runs/52065473172) success, cả SQLite và PostgreSQL). Bản **v1.4.0** đã build `mock_mcp-1.4.0-py3-none-any.whl` + sdist, `twine check` PASSED, cài venv sạch kiểm thử UI `/telegram` 200 / MCP **204 tool** (Slack 18, Telegram 14) / **96 tool** read-only / Bot API `getMe` ok / `telegram_summary` 3 bots, 4 chats, 5 pending updates; đã publish lên PyPI (tag `v1.4.0`).
 
 ## 7. Cấu trúc thư mục
 
@@ -419,7 +419,8 @@ Dữ liệu seed giống nhau ở cả SQLite và PostgreSQL; file SQLite mặc 
 - `npm run smoke` — **406 checks**, chạy pass trên **cả hai backend**: **SQLite (mặc định, không cần cấu hình)** và **PostgreSQL** (`DATABASE_URL=postgresql://…`). Bộ kiểm tra bao gồm: xác thực & phân quyền (401/403, cookie, X-API-Key, key revoked/expired, lọc tools theo scope, default actor = key owner), giao thức MCP (initialize, ping, tools/list, tools/call, batch, lỗi JSON-RPC), toàn bộ luồng mutation của 18 nhóm tool (gồm Slack conversation: get_updates cursor/long-poll, edit/delete tombstone, reactions, mark read/unread, idempotency; Telegram: register bot, getUpdates offset, send/edit/delete/typing, Bot API endpoint với token URL; Training, Room Booking, Competency, IT Devices), quản lý API key, **44 REST endpoint**, **18 UI route**, stdio bridge.
 - **SQLite mặc định:** seed + `npm run smoke` 406/406 + kiểm thử UI Chrome headless 63/63 (không lỗi console) trên file `~/.mock-mcp/mock-mcp.db` — bao gồm Slack gửi tin, reaction, edit, delete tombstone tự refresh; Telegram human nhắn UI → Bot API trả lời → UI hiện tin bot; IT Devices, Training, Rooms, Competency.
 - **PostgreSQL (regression):** `DATABASE_URL=postgresql://… npm run db:reset && npm run smoke` — 406/406 pass, xác nhận không hồi quy (kể cả JSONB `dev_*`, Telegram payload JSONB và numeric bigint chat_id).
-- **Đóng gói PyPI:** `npm run package:py` tạo `mock_mcp-1.4.0-py3-none-any.whl` (~4.4 MB) + sdist, `twine check` PASSED; cài wheel trong venv sạch và kiểm thử: `mock-mcp version` = 1.4.0; `mock-mcp serve` (không đặt `DATABASE_URL`) tạo SQLite + seed + UI `/telegram` 200 / 204 tool (Slack 18, Telegram 14) / 96 tool read-only / Bot API `getMe` ok / `telegram_summary` 3 bots, 4 chats, 5 pending updates. (Chưa publish v1.4.0 lên PyPI.)
+- **Đóng gói PyPI:** `npm run package:py` tạo `mock_mcp-1.4.0-py3-none-any.whl` (~4.4 MB) + sdist, `twine check` PASSED; cài wheel trong venv sạch và kiểm thử: `mock-mcp version` = 1.4.0; `mock-mcp serve` (không đặt `DATABASE_URL`) tạo SQLite + seed + UI `/telegram` 200 / 204 tool (Slack 18, Telegram 14) / 96 tool read-only / Bot API `getMe` ok / `telegram_summary` 3 bots, 4 chats, 5 pending updates. Đã publish lên PyPI qua tag `v1.4.0`. 
+- **Layout responsive:** đã kiểm tra toàn bộ UI bằng Chrome headless từ 320px đến 1920px; sửa tràn ngang ở dashboard/overview, Room Booking, MCP Console, Competency, topbar và các toolbar/stat tiles trên mobile.
 - Kiểm tra UI bằng Chrome headless (63 tương tác thực): đăng nhập demo key, dashboard cards/footer, Slack (gửi tin, REST reaction + edit + delete → UI tự refresh hiện chip reaction, `(edited)`, tombstone), Telegram (human nhắn trên UI → Bot API gửi reply → UI hiện tin bot + badge, modal New chat với bots/users), IT Devices, Training, Room Booking, Competency — không có lỗi console.
 
 ## 13. Git & repository
