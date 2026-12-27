@@ -13,6 +13,8 @@ import * as identity from './identity';
 import * as training from './training';
 import * as rooms from './rooms';
 import * as competency from './competency';
+import * as devices from './devices';
+import * as telegram from './telegram';
 
 export async function dashboard(email?: string) {
   const user = await requireUser(email);
@@ -23,7 +25,7 @@ export async function dashboard(email?: string) {
   const [
     mailFolders, unreadMail, todayEvents, invitations, jiraMine, jiraOpen, jiraOverdue, spSites, spFiles, spRecent,
     chatCount, chatMemberships, docsCount, itsmSummary, itsmMine, timeOffPending, outToday, crmSummary, idnStats, recentJira, recentDocs,
-    trainingSummary, roomsSummary, competencySummary,
+    trainingSummary, roomsSummary, competencySummary, devicesSummary, telegramSummary,
   ] = await Promise.all([
     mail.listFolders(user.email),
     mail.listMessages({ mailbox: user.email, folder: 'inbox', unread: true, limit: 6 }),
@@ -59,6 +61,8 @@ export async function dashboard(email?: string) {
     training.summary(),
     rooms.summary(),
     competency.summary(),
+    devices.summary(),
+    telegram.summary(),
   ]);
 
   const upcomingEvents = await cal.listEvents({ email: user.email, start: today.toISOString(), end: new Date(today.getTime() + 7 * 864e5).toISOString(), limit: 5 });
@@ -79,6 +83,8 @@ export async function dashboard(email?: string) {
     training: trainingSummary,
     rooms: roomsSummary,
     competency: competencySummary,
+    devices: devicesSummary,
+    telegram: telegramSummary,
   };
 }
 
@@ -99,6 +105,9 @@ export async function searchEverything(opts: { q: string; email?: string; limit?
     training.searchCourses({ q, limit }),
     rooms.searchRooms({ q, limit }),
     competency.searchCompetencies({ q, limit }),
+    devices.searchAssets({ q, limit }),
+    devices.searchTickets({ q, limit }),
+    telegram.searchMessages({ q, limit: Math.min(limit, 10) }),
   ]);
   const pick = (i: number) => (settled[i].status === 'fulfilled' ? (settled[i] as PromiseFulfilledResult<any>).value : null);
   const results: Record<string, unknown> = {
@@ -112,6 +121,8 @@ export async function searchEverything(opts: { q: string; email?: string; limit?
     training: pick(8) ?? [],
     rooms: pick(9) ?? [],
     competencies: pick(10) ?? [],
+    devices: { assets: pick(11) ?? [], tickets: pick(12) ?? [] },
+    telegram: pick(13)?.messages ?? [],
   };
   const total = Object.values(results).reduce((n: number, v: any) => {
     if (Array.isArray(v)) return n + v.length;

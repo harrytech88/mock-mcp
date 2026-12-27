@@ -195,7 +195,7 @@ async function main() {
   // ───────────────────────────── API keys (bearer auth) ─────────────────────────────
   console.log('→ Seeding API keys…');
   const sha256 = (v: string) => createHash('sha256').update(v, 'utf8').digest('hex');
-  const readScopes = ['workspace', 'directory', 'mail', 'jira', 'sharepoint', 'calendar', 'teams', 'chat', 'docs', 'itsm', 'people', 'crm', 'identity', 'training', 'rooms', 'competency'].map((s) => `${s}:read`);
+  const readScopes = ['workspace', 'directory', 'mail', 'jira', 'sharepoint', 'calendar', 'teams', 'chat', 'docs', 'itsm', 'people', 'crm', 'identity', 'training', 'rooms', 'competency', 'devices', 'telegram'].map((s) => `${s}:read`);
   const apiKeyDefs: [string, string, string, string, string[], string, number, Date, Date, Date | null, Date | null][] = [
     ['Full access — demo (Alex Chen)', 'Seed key with full access to every system and API-key management.', 'acme_live_fa_7Hq2Lm9Xr4Tz8Kp3Wv6Nc1Bd5Gs0Jy', 'alex.chen@acme.com', ['*'], 'active', 42, ago({ d: 30 }), ago({ h: 1 }), null, null],
     ['Read-only analyst — demo (Priya Sharma)', 'Can read every system but cannot mutate anything.', 'acme_live_ro_3Bn8Vc2Mx6Qa1Zs9Lp4Tf7Hd0Kr5Wu', 'priya.sharma@acme.com', readScopes, 'active', 17, ago({ d: 21 }), ago({ h: 3 }), null, null],
@@ -1340,6 +1340,368 @@ async function main() {
   await seedBooking('Spree', daysFromToday(6), '13:00', '14:30', 'Security training dry-run', 'lena.petrov@acme.com', ['priya.sharma@acme.com', 'hannah.lee@acme.com'], 'Dry run of the 2027 security awareness workshop.');
   await seedBooking('Orchard', daysFromToday(7), '15:00', '16:30', 'Cohort 2027-01 kickoff planning', 'priya.sharma@acme.com', ['emily.zhang@acme.com', 'hannah.lee@acme.com'], 'Plan the January fresher bootcamp cohort.');
 
+  // ───────────────────────────── Device registry & provisioning ─────────────────────────────
+  console.log('→ Seeding devices…');
+  const deviceYear = new Date().getFullYear();
+  const DEVICE_PREFIX: Record<string, string> = { case_pc: 'ACME-PC', laptop: 'ACME-LT', monitor: 'ACME-MN', thinclient: 'ACME-TC' };
+  const DEVICE_LABELS: Record<string, string> = { case_pc: 'Case PC', laptop: 'Laptop', monitor: 'Monitor', thinclient: 'ThinClient' };
+  const DEVICE_MODELS: Record<string, { brand: string; model: string }[]> = {
+    case_pc: [{ brand: 'Dell', model: 'OptiPlex 7010' }, { brand: 'HP', model: 'ProDesk 400 G9' }],
+    laptop: [{ brand: 'Lenovo', model: 'ThinkPad T14 Gen 4' }, { brand: 'Dell', model: 'Latitude 5440' }, { brand: 'Apple', model: 'MacBook Pro 14 M3' }],
+    monitor: [{ brand: 'Dell', model: 'P2422H 24" IPS' }, { brand: 'LG', model: '27UP850 27" 4K' }, { brand: 'HP', model: 'E24 G5 24"' }],
+    thinclient: [{ brand: 'Dell', model: 'Wyse 5070' }, { brand: 'HP', model: 't640 Thin Client' }],
+  };
+  const devAssetCounters: Record<string, number> = { case_pc: 0, laptop: 0, monitor: 0, thinclient: 0 };
+  const devAssetByCode: Record<string, { id: number; assetCode: string; deviceType: string; serialNumber: string; brand: string; model: string }> = {};
+  const dayAgo = (days: number) => new Date(Date.now() - days * 86400000);
+  async function seedDevAsset(deviceType: string, status: string, holder: string | null, opts: {
+    location?: string; notes?: string; purchaseDaysAgo?: number; warrantyDaysFromNow?: number;
+    assignedDaysAgo?: number; provisionedDaysAgo?: number; retiredDaysAgo?: number; assetCode?: string;
+  } = {}) {
+    devAssetCounters[deviceType]++;
+    const prefix = DEVICE_PREFIX[deviceType];
+    const code = opts.assetCode || `${prefix}-${String(devAssetCounters[deviceType]).padStart(4, '0')}`;
+    const serial = `SN-${deviceType.toUpperCase().slice(0, 2)}-${deviceYear}-${String(devAssetCounters[deviceType]).padStart(4, '0')}`;
+    const m = DEVICE_MODELS[deviceType][devAssetCounters[deviceType] % DEVICE_MODELS[deviceType].length];
+    const purchaseDate = daysFromToday(-(opts.purchaseDaysAgo ?? 260));
+    const warrantyUntil = daysFromToday(opts.warrantyDaysFromNow ?? 365);
+    const assignedAt = holder && (status === 'reserved' || status === 'assigned') && opts.assignedDaysAgo !== undefined ? ago({ d: opts.assignedDaysAgo }) : null;
+    const provisionedAt = status === 'assigned' && opts.provisionedDaysAgo !== undefined ? ago({ d: opts.provisionedDaysAgo }) : null;
+    const retiredAt = status === 'retired' ? ago({ d: opts.retiredDaysAgo ?? 20 }) : null;
+    const r = await db.query(
+      `INSERT INTO dev_assets (asset_code, device_type, brand, model, serial_number, status, holder_email, location, purchase_date, warranty_until, notes, assigned_at, provisioned_at, retired_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+      [code, deviceType, m.brand, m.model, serial, status, holder, opts.location || 'Acme Corp — IT Store', purchaseDate, warrantyUntil, opts.notes || '', assignedAt, provisionedAt, retiredAt],
+    );
+    const asset = { id: r.rows[0].id as number, assetCode: code, deviceType, serialNumber: serial, brand: m.brand, model: m.model };
+    devAssetByCode[code] = asset;
+    return asset;
+  }
+
+  async function seedDevEmail(ticketId: number, ticketNo: string, employeeEmail: string, subject: string, body: string, at: Date, importance = 'normal') {
+    const threadId = `${ticketNo.toLowerCase()}@devices.acme.com`;
+    const sent = await db.query(
+      `INSERT INTO emails (mailbox, folder, from_email, from_name, to_emails, cc_emails, bcc_emails, subject, body, importance, is_read, thread_id, attachments, received_at, sent_at)
+       VALUES ($1,'sent',$1,$2,$3::jsonb,'[]'::jsonb,'[]'::jsonb,$4,$5,$6,true,$7,'[]'::jsonb,$8,$8) RETURNING id`,
+      ['david.okafor@acme.com', 'IT Asset Desk', JSON.stringify([employeeEmail]), subject, body, importance, threadId, at],
+    );
+    if (employeeEmail.toLowerCase() !== 'david.okafor@acme.com') {
+      await db.query(
+        `INSERT INTO emails (mailbox, folder, from_email, from_name, to_emails, cc_emails, bcc_emails, subject, body, importance, is_read, thread_id, attachments, received_at)
+         VALUES ($1,'inbox','david.okafor@acme.com','IT Asset Desk',$2::jsonb,'[]'::jsonb,'[]'::jsonb,$3,$4,$5,false,$6,'[]'::jsonb,$7)`,
+        [employeeEmail, JSON.stringify([employeeEmail]), subject, body, importance, threadId, at],
+      );
+    }
+    await db.query(
+      `INSERT INTO dev_ticket_events (ticket_id, action, actor_email, note, details, created_at) VALUES ($1,'email_sent','david.okafor@acme.com',$2,$3::jsonb,$4)`,
+      [ticketId, subject, JSON.stringify({ to: [employeeEmail], subject, emailId: sent.rows[0].id, body }), at],
+    );
+  }
+
+  type SeedDevTicketOpts = {
+    employee: string; requester?: string; reason: string; items: { deviceType: string; quantity: number; note?: string }[];
+    status: string; history: string[]; actionDaysAgo: Record<string, number>; assets?: { id: number; assetCode: string; deviceType: string }[];
+    actor?: string; emails?: boolean; approveNote?: string; cancelReason?: string;
+  };
+  async function seedDevTicket(o: SeedDevTicketOpts) {
+    const actor = o.actor || 'david.okafor@acme.com';
+    const requester = o.requester || o.employee;
+    const at = (action: string) => (o.actionDaysAgo[action] !== undefined ? ago({ d: o.actionDaysAgo[action] }) : null);
+    const provided = Object.values(o.actionDaysAgo);
+    const updatedAt = ago({ d: Math.min(...provided) });
+    const createdAt = at('created') || updatedAt;
+    const itemText = o.items.map((i) => `${DEVICE_LABELS[i.deviceType] || i.deviceType} ×${i.quantity}`).join(', ');
+    const assetCodes = (o.assets || []).map((a) => a.assetCode);
+    const checkResult = o.history.includes('checked') ? JSON.stringify({ ok: true, issues: [], note: 'Seeded stock & quota check passed' }) : null;
+    const r = await db.query(
+      `INSERT INTO dev_tickets (ticket_no, employee_email, requested_by, reason, status, check_result,
+         checked_by, checked_at, approved_by, approved_at, approval_note, assigned_by, assigned_at, provisioned_by, provisioned_at,
+         closed_by, closed_at, cancelled_by, cancelled_at, cancel_reason, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING id`,
+      [
+        `TMP-${o.employee}-${Math.random().toString(36).slice(2, 10)}`, o.employee, requester, o.reason, o.status, checkResult,
+        o.history.includes('checked') ? actor : null, at('checked'),
+        o.history.includes('approved') ? actor : null, at('approved'), o.approveNote || '',
+        o.history.includes('assigned') ? actor : null, at('assigned'),
+        o.history.includes('provisioned') ? actor : null, at('provisioned'),
+        o.history.includes('closed') ? actor : null, at('closed'),
+        o.history.includes('cancelled') ? actor : null, at('cancelled'),
+        o.cancelReason || '', createdAt, updatedAt,
+      ],
+    );
+    const ticketId = r.rows[0].id as number;
+    const ticketNo = `PRV-${deviceYear}-${String(ticketId).padStart(4, '0')}`;
+    await db.query(`UPDATE dev_tickets SET ticket_no = $1 WHERE id = $2`, [ticketNo, ticketId]);
+    for (const it of o.items) {
+      await db.query(`INSERT INTO dev_ticket_items (ticket_id, device_type, quantity, note) VALUES ($1,$2,$3,$4)`, [ticketId, it.deviceType, it.quantity, it.note || '']);
+    }
+    if (o.assets && o.assets.length) {
+      const assignedAt = at('assigned') || updatedAt;
+      for (const a of o.assets) {
+        await db.query(`INSERT INTO dev_ticket_assets (ticket_id, asset_id, device_type, assigned_at) VALUES ($1,$2,$3,$4)`, [ticketId, a.id, a.deviceType, assignedAt]);
+      }
+    }
+    const notes: Record<string, string> = {
+      created: `Requested ${itemText}${o.reason ? ` — ${o.reason}` : ''}`,
+      checked: 'Stock availability and employee quota check passed',
+      approved: o.approveNote ? `Approved: ${o.approveNote}` : 'Approved',
+      assigned: `Assigned asset code(s): ${assetCodes.join(', ')}`,
+      provisioned: `Provisioned/handed over: ${assetCodes.join(', ')}`,
+      closed: 'Ticket closed',
+      cancelled: o.cancelReason ? `Cancelled: ${o.cancelReason}` : 'Cancelled',
+    };
+    const subjects: Record<string, string> = {
+      created: `[${ticketNo}] Device provisioning ticket created`,
+      checked: `[${ticketNo}] Stock & quota check passed — awaiting approval`,
+      approved: `[${ticketNo}] Device provisioning ticket approved`,
+      assigned: `[${ticketNo}] Device asset codes assigned to your account: ${assetCodes.join(', ')}`,
+      provisioned: `[${ticketNo}] Devices provisioned / handed over: ${assetCodes.join(', ')}`,
+      closed: `[${ticketNo}] Device provisioning ticket closed`,
+      cancelled: `[${ticketNo}] Device provisioning ticket cancelled`,
+    };
+    for (const action of o.history) {
+      const actionAt = at(action) || createdAt;
+      await db.query(
+        `INSERT INTO dev_ticket_events (ticket_id, action, actor_email, note, details, created_at) VALUES ($1,$2,$3,$4,$5::jsonb,$6)`,
+        [ticketId, action, action === 'created' ? requester : actor, notes[action] || action, JSON.stringify(action === 'assigned' || action === 'provisioned' ? { assetCodes } : action === 'approved' ? { note: o.approveNote || '' } : action === 'cancelled' ? { reason: o.cancelReason || '' } : null), actionAt],
+      );
+      if (o.emails) {
+        const body = `Hello ${nameOf[o.employee] || o.employee},\n\nDevice provisioning ticket ${ticketNo} update.\n\nStatus: ${action}\nItems: ${itemText}${(action === 'assigned' || action === 'provisioned') && assetCodes.length ? `\nAsset codes: ${assetCodes.join(', ')}` : ''}${action === 'cancelled' && o.cancelReason ? `\nReason: ${o.cancelReason}` : ''}\n\nIT Asset Desk · Acme Corp`;
+        await seedDevEmail(ticketId, ticketNo, o.employee, subjects[action] || `[${ticketNo}] Update`, body, new Date(actionAt.getTime() + 1000));
+      }
+    }
+    return { id: ticketId, ticketNo };
+  }
+
+  // 16 employees with existing assigned devices (legacy closed provisioning tickets)
+  const deviceAssignments: [string, string[]][] = [
+    ['alex.chen@acme.com', ['case_pc', 'laptop', 'monitor', 'monitor']],
+    ['priya.sharma@acme.com', ['case_pc', 'laptop', 'thinclient', 'monitor', 'monitor', 'monitor']],
+    ['marcus.johnson@acme.com', ['case_pc', 'laptop', 'monitor', 'monitor']],
+    ['emily.zhang@acme.com', ['laptop', 'monitor']],
+    ['diego.morales@acme.com', ['laptop', 'thinclient', 'monitor', 'monitor']],
+    ['david.okafor@acme.com', ['case_pc', 'thinclient', 'monitor', 'monitor']],
+    ['tom.becker@acme.com', ['laptop', 'monitor']],
+    ['sofia.rossi@acme.com', ['laptop']],
+    ['hannah.lee@acme.com', ['laptop', 'monitor']],
+    ['lucas.meyer@acme.com', ['laptop', 'monitor']],
+    ['minh.tran@acme.com', ['laptop', 'monitor']],
+    ['noah.williams@acme.com', ['case_pc', 'monitor']],
+    ['grace.liu@acme.com', ['laptop', 'monitor']],
+    ['aisha.khan@acme.com', ['laptop', 'monitor']],
+    ['olivia.brown@acme.com', ['laptop', 'monitor']],
+    ['yuki.tanaka@acme.com', ['laptop', 'monitor']],
+  ];
+  let assignmentIndex = 0;
+  for (const [employee, types] of deviceAssignments) {
+    assignmentIndex++;
+    const assignedDaysAgo = 50 + assignmentIndex * 4;
+    const assets = [];
+    for (const type of types) {
+      assets.push(await seedDevAsset(type, 'assigned', employee, {
+        location: 'Acme Corp — assigned to employee',
+        purchaseDaysAgo: 300 + assignmentIndex * 5,
+        warrantyDaysFromNow: 365 - assignmentIndex * 5,
+        assignedDaysAgo,
+        provisionedDaysAgo: assignedDaysAgo - 1,
+      }));
+    }
+    const counts: Record<string, number> = {};
+    for (const type of types) counts[type] = (counts[type] || 0) + 1;
+    const items = Object.entries(counts).map(([deviceType, quantity]) => ({ deviceType, quantity }));
+    await seedDevTicket({
+      employee, reason: 'Standard new-joiner equipment bundle',
+      items, status: 'closed', history: ['created', 'checked', 'approved', 'assigned', 'provisioned', 'closed'],
+      actionDaysAgo: { created: assignedDaysAgo + 4, checked: assignedDaysAgo + 3, approved: assignedDaysAgo + 2, assigned: assignedDaysAgo, provisioned: assignedDaysAgo - 1, closed: assignedDaysAgo - 2 },
+      assets, emails: false,
+    });
+  }
+
+  // In-stock and maintenance/retired inventory
+  for (let i = 0; i < 3; i++) await seedDevAsset('case_pc', 'in_stock', null, { location: 'Singapore HQ — IT Store' });
+  await seedDevAsset('case_pc', 'maintenance', null, { location: 'Singapore HQ — IT Workshop', notes: 'PSU replacement in progress.' });
+  await seedDevAsset('case_pc', 'retired', null, { notes: 'Retired 2026 — end of life.' });
+  for (let i = 0; i < 4; i++) await seedDevAsset('laptop', 'in_stock', null, { location: 'Singapore HQ — IT Store' });
+  await seedDevAsset('laptop', 'maintenance', null, { location: 'Singapore HQ — IT Workshop', notes: 'Keyboard replacement.' });
+  for (let i = 0; i < 6; i++) await seedDevAsset('monitor', 'in_stock', null, { location: 'Singapore HQ — IT Store' });
+  await seedDevAsset('monitor', 'maintenance', null, { location: 'Singapore HQ — IT Workshop', notes: 'Flickering panel — RMA pending.' });
+
+  // Provisioned ThinClient for Minh (seeded provisioned ticket below) and one spare ThinClient in stock
+  const minhThinClient = await seedDevAsset('thinclient', 'assigned', 'minh.tran@acme.com', {
+    location: 'Acme Corp — assigned to employee', assignedDaysAgo: 4.5, provisionedDaysAgo: 4,
+  });
+  await seedDevAsset('thinclient', 'in_stock', null, { location: 'Singapore HQ — IT Store' });
+
+  // Provisioning tickets in each active workflow stage (6. active + 1 cancelled)
+  await seedDevTicket({
+    employee: 'ethan.wright@acme.com', requester: 'ethan.wright@acme.com', reason: 'New joiner setup for January cohort',
+    items: [{ deviceType: 'laptop', quantity: 1 }, { deviceType: 'monitor', quantity: 1 }],
+    status: 'created', history: ['created'], actionDaysAgo: { created: 1 }, emails: true,
+  });
+  await seedDevTicket({
+    employee: 'olivia.brown@acme.com', requester: 'sarah.kim@acme.com', reason: 'Second monitor for business analysis work',
+    items: [{ deviceType: 'monitor', quantity: 1 }],
+    status: 'checked', history: ['created', 'checked'], actionDaysAgo: { created: 3, checked: 2.5 }, emails: true,
+  });
+  await seedDevTicket({
+    employee: 'yuki.tanaka@acme.com', requester: 'james.wilson@acme.com', reason: 'OJT sales operations workstation (ThinClient + monitor)',
+    items: [{ deviceType: 'thinclient', quantity: 1 }, { deviceType: 'monitor', quantity: 1 }],
+    status: 'approved', history: ['created', 'checked', 'approved'], actionDaysAgo: { created: 4, checked: 3.5, approved: 3 },
+    emails: true, approveNote: 'Approved for OJT sales operations workstation',
+  });
+  const lucasMonitor = await seedDevAsset('monitor', 'reserved', 'lucas.meyer@acme.com', {
+    location: 'Acme Corp — reserved for employee', assignedDaysAgo: 0.5,
+  });
+  await seedDevTicket({
+    employee: 'lucas.meyer@acme.com', requester: 'marcus.johnson@acme.com', reason: 'Second monitor for development work',
+    items: [{ deviceType: 'monitor', quantity: 1 }],
+    status: 'assigned', history: ['created', 'checked', 'approved', 'assigned'], actionDaysAgo: { created: 2, checked: 1.5, approved: 1, assigned: 0.5 },
+    assets: [lucasMonitor], emails: true, approveNote: 'Within quota (2/2 monitors)',
+  });
+  await seedDevTicket({
+    employee: 'minh.tran@acme.com', requester: 'marcus.johnson@acme.com', reason: 'ThinClient for QA testing station',
+    items: [{ deviceType: 'thinclient', quantity: 1 }],
+    status: 'provisioned', history: ['created', 'checked', 'approved', 'assigned', 'provisioned'], actionDaysAgo: { created: 6, checked: 5.5, approved: 5, assigned: 4.5, provisioned: 4 },
+    assets: [minhThinClient], emails: true, approveNote: 'Adds +1 monitor allowance while ThinClient is held',
+  });
+  await seedDevTicket({
+    employee: 'noah.williams@acme.com', requester: 'noah.williams@acme.com', reason: 'Requested laptop instead of desktop',
+    items: [{ deviceType: 'laptop', quantity: 1 }],
+    status: 'cancelled', history: ['created', 'checked', 'approved', 'cancelled'], actionDaysAgo: { created: 5, checked: 4.5, approved: 4, cancelled: 3.5 },
+    emails: true, cancelReason: 'Manager requested a Case PC instead — will raise a new ticket',
+  });
+
+  // ───────────────────────────── Telegram mock ─────────────────────────────
+  console.log('→ Seeding Telegram…');
+  const tgBotsDefs: { username: string; botId: number; firstName: string; lastName: string; token: string; description: string; owner: string; createdDaysAgo: number }[] = [
+    { username: 'acme_helpdesk_bot', botId: 7001001, firstName: 'Acme Helpdesk', lastName: 'Bot', token: '7001001:ACME-HELPDESK-9f2c1a7b', description: 'Acme IT helpdesk bot — device, access and incident requests.', owner: 'david.okafor@acme.com', createdDaysAgo: 60 },
+    { username: 'acme_hr_bot', botId: 7001002, firstName: 'Acme HR Assistant', lastName: 'Bot', token: '7001002:ACME-HR-4d8e2f6a', description: 'HR assistant — leave balances, policies and onboarding questions.', owner: 'hannah.lee@acme.com', createdDaysAgo: 55 },
+    { username: 'acme_training_bot', botId: 7001003, firstName: 'Acme Training Bot', lastName: 'Bot', token: '7001003:ACME-LMS-7b3c9d1e', description: 'Training assistant — courses, exams, classes and certificates.', owner: 'priya.sharma@acme.com', createdDaysAgo: 45 },
+  ];
+  const tgBots: Record<string, { id: number; botId: number; username: string; firstName: string; lastName: string }> = {};
+  for (const b of tgBotsDefs) {
+    const r = await db.query(
+      `INSERT INTO tg_bots (bot_id, username, first_name, last_name, token, description, owner_email, status, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'active',$8,$8) RETURNING id`,
+      [b.botId, b.username, b.firstName, b.lastName, b.token, b.description, b.owner, ago({ d: b.createdDaysAgo })],
+    );
+    tgBots[b.username] = { id: r.rows[0].id, botId: b.botId, username: b.username, firstName: b.firstName, lastName: b.lastName };
+  }
+  const tgUserRows = await db.query(`SELECT id, email, name FROM users`);
+  const tgUserByEmail: Record<string, { id: number; email: string; name: string; username: string; firstName: string; lastName: string; telegramId: number }> = {};
+  for (const u of tgUserRows.rows) {
+    const parts = String(u.name).trim().split(/\s+/);
+    const username = String(u.email).split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32) || 'user';
+    tgUserByEmail[u.email] = {
+      id: Number(u.id), email: u.email, name: u.name, username,
+      firstName: parts[0] || 'User', lastName: parts.slice(1).join(' '), telegramId: 5000000 + Number(u.id),
+    };
+  }
+
+  type TgChatDef = {
+    key: string; chatId: number; type: string; title: string; topic: string;
+    users: { email: string; role?: string }[]; bots: { username: string; role?: string }[];
+    messageSeq: number; lastAt: Date | null;
+  };
+  const tgChatDefs: TgChatDef[] = [
+    {
+      key: 'alex-helpdesk', chatId: 700000101, type: 'private', title: '', topic: '',
+      users: [{ email: 'alex.chen@acme.com' }], bots: [{ username: 'acme_helpdesk_bot' }], messageSeq: 0, lastAt: null,
+    },
+    {
+      key: 'priya-hr', chatId: 700000102, type: 'private', title: '', topic: '',
+      users: [{ email: 'priya.sharma@acme.com' }], bots: [{ username: 'acme_hr_bot' }], messageSeq: 0, lastAt: null,
+    },
+    {
+      key: 'lucas-training', chatId: 700000103, type: 'private', title: '', topic: '',
+      users: [{ email: 'lucas.meyer@acme.com' }], bots: [{ username: 'acme_training_bot' }], messageSeq: 0, lastAt: null,
+    },
+    {
+      key: 'eng-oncall', chatId: -700000201, type: 'supergroup', title: 'Engineering On-call', topic: 'Production incidents & on-call handover',
+      users: [
+        { email: 'priya.sharma@acme.com', role: 'admin' }, { email: 'marcus.johnson@acme.com' }, { email: 'diego.morales@acme.com' },
+        { email: 'emily.zhang@acme.com' }, { email: 'noah.williams@acme.com' }, { email: 'david.okafor@acme.com' },
+      ],
+      bots: [{ username: 'acme_helpdesk_bot' }], messageSeq: 0, lastAt: null,
+    },
+  ];
+  for (const c of tgChatDefs) {
+    const createdAt = ago({ d: c.type === 'private' ? 20 : 30 });
+    const r = await db.query(
+      `INSERT INTO tg_chats (chat_id, type, title, topic, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$5) RETURNING id`,
+      [c.chatId, c.type, c.title, c.topic, createdAt],
+    );
+    (c as any).internalId = Number(r.rows[0].id);
+    for (const u of c.users) {
+      await db.query(`INSERT INTO tg_chat_members (chat_id, member_type, user_email, role) VALUES ($1,'user',$2,$3)`, [(c as any).internalId, u.email, u.role || 'member']);
+    }
+    for (const b of c.bots) {
+      await db.query(`INSERT INTO tg_chat_members (chat_id, member_type, bot_id, role) VALUES ($1,'bot',$2,$3)`, [(c as any).internalId, tgBots[b.username].id, b.role || 'member']);
+    }
+  }
+
+  function tgBotTelegramUser(username: string) {
+    const b = tgBots[username];
+    return { id: b.botId, is_bot: true, first_name: b.firstName, ...(b.lastName ? { last_name: b.lastName } : {}), username: b.username };
+  }
+  function tgUserTelegramUser(email: string) {
+    const u = tgUserByEmail[email];
+    return { id: u.telegramId, is_bot: false, first_name: u.firstName, ...(u.lastName ? { last_name: u.lastName } : {}), username: u.username };
+  }
+  function tgChatObjectForBot(c: TgChatDef, viewerBotUsername: string) {
+    if (c.type === 'private') {
+      const u = tgUserByEmail[c.users[0].email];
+      return { id: c.chatId, type: 'private', first_name: u.firstName, ...(u.lastName ? { last_name: u.lastName } : {}), username: u.username };
+    }
+    return { id: c.chatId, type: c.type, title: c.title };
+  }
+  async function seedTgMessage(c: TgChatDef, from: { type: 'user'; email: string } | { type: 'bot'; username: string }, text: string, at: Date, pendingUpdate = false) {
+    c.messageSeq++;
+    const messageId = c.messageSeq;
+    const fromUserEmail = from.type === 'user' ? from.email : null;
+    const fromBotRef = from.type === 'bot' ? tgBots[from.username].id : null;
+    await db.query(
+      `INSERT INTO tg_messages (chat_id, message_id, from_type, from_user_email, from_bot_id, text, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [(c as any).internalId, messageId, from.type, fromUserEmail, fromBotRef, text, at],
+    );
+    c.lastAt = at;
+    await db.query(`UPDATE tg_chats SET updated_at = $2 WHERE id = $1`, [(c as any).internalId, at]);
+    if (pendingUpdate && from.type === 'user') {
+      const fromObj = tgUserTelegramUser(from.email);
+      for (const b of c.bots) {
+        const payload = {
+          message: {
+            message_id: messageId, from: fromObj, chat: tgChatObjectForBot(c, b.username),
+            date: Math.floor(at.getTime() / 1000), text,
+          },
+        };
+        await db.query(
+          `INSERT INTO tg_updates (bot_id, chat_id, message_row_id, update_type, payload, created_at)
+           SELECT $1, $2, m.id, 'message', $3::jsonb, $4 FROM tg_messages m WHERE m.chat_id = $2 AND m.message_id = $5`,
+          [tgBots[b.username].id, (c as any).internalId, JSON.stringify(payload), at, messageId],
+        );
+      }
+    }
+  }
+
+  const cAlexHelpdesk = tgChatDefs.find((c) => c.key === 'alex-helpdesk')!;
+  await seedTgMessage(cAlexHelpdesk, { type: 'user', email: 'alex.chen@acme.com' }, 'Hello', ago({ d: 2 }), false);
+  await seedTgMessage(cAlexHelpdesk, { type: 'bot', username: 'acme_helpdesk_bot' }, "Hi Alex! I'm the Acme Helpdesk bot. How can I help you today?", ago({ d: 2, m: -1 }), false);
+  await seedTgMessage(cAlexHelpdesk, { type: 'user', email: 'alex.chen@acme.com' }, 'Hi, my laptop is running slow after the update.', ago({ h: 5 }), true);
+
+  const cPriyaHr = tgChatDefs.find((c) => c.key === 'priya-hr')!;
+  await seedTgMessage(cPriyaHr, { type: 'bot', username: 'acme_hr_bot' }, 'Hello Priya! Ask me about leave balances, policies or onboarding.', ago({ d: 1 }), false);
+  await seedTgMessage(cPriyaHr, { type: 'user', email: 'priya.sharma@acme.com' }, 'Can you check my remaining PTO days for 2026?', ago({ h: 3 }), true);
+
+  const cLucasTraining = tgChatDefs.find((c) => c.key === 'lucas-training')!;
+  await seedTgMessage(cLucasTraining, { type: 'bot', username: 'acme_training_bot' }, 'Hi Lucas! I can help with courses, exams, classes and certificates.', ago({ d: 1 }), false);
+  await seedTgMessage(cLucasTraining, { type: 'user', email: 'lucas.meyer@acme.com' }, 'What exams do I still need to pass for FR-102?', ago({ h: 1 }), true);
+
+  const cEngOncall = tgChatDefs.find((c) => c.key === 'eng-oncall')!;
+  await seedTgMessage(cEngOncall, { type: 'user', email: 'marcus.johnson@acme.com' }, 'Deploy freeze starts tonight at 22:00 UTC.', ago({ d: 1 }), false);
+  await seedTgMessage(cEngOncall, { type: 'user', email: 'priya.sharma@acme.com' }, '@acme_helpdesk_bot can you pin the incident runbook link?', ago({ h: 4 }), true);
+  await seedTgMessage(cEngOncall, { type: 'user', email: 'diego.morales@acme.com' }, 'Payments API latency is back to normal after the cache warm-up.', ago({ h: 2 }), true);
+
   // Sync project sequences to max existing issue numbers
   for (const [key, p] of Object.entries(projects)) {
     await db.query(`UPDATE jira_projects SET issue_seq = GREATEST(issue_seq, $2) WHERE id = $1`, [p.id, p.seq]);
@@ -1353,7 +1715,9 @@ async function main() {
     (SELECT count(*) FROM trn_courses) AS courses, (SELECT count(*) FROM trn_exams) AS exams, (SELECT count(*) FROM trn_classes) AS classes,
     (SELECT count(*) FROM trn_enrollments) AS enrollments, (SELECT count(*) FROM trn_exam_results) AS exam_results,
     (SELECT count(*) FROM cp_competencies) AS competencies, (SELECT count(*) FROM cp_assessments) AS assessments,
-    (SELECT count(*) FROM rm_rooms) AS rooms, (SELECT count(*) FROM rm_bookings) AS bookings`);
+    (SELECT count(*) FROM rm_rooms) AS rooms, (SELECT count(*) FROM rm_bookings) AS bookings,
+    (SELECT count(*) FROM dev_assets) AS device_assets, (SELECT count(*) FROM dev_tickets) AS device_tickets, (SELECT count(*) FROM dev_ticket_assets) AS device_ticket_assets,
+    (SELECT count(*) FROM tg_bots) AS telegram_bots, (SELECT count(*) FROM tg_chats) AS telegram_chats, (SELECT count(*) FROM tg_messages) AS telegram_messages, (SELECT count(*) FROM tg_updates) AS telegram_updates`);
   console.log('✓ Seed complete:', counts.rows[0]);
   await closeDb();
 }

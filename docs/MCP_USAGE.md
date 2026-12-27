@@ -1,8 +1,8 @@
-# Hướng dẫn sử dụng MCP — Acme Enterprise Mock Suite v1.2.0
+# Hướng dẫn sử dụng MCP — Acme Enterprise Mock Suite v1.4.0
 
 > **Đối tượng:** kỹ sư tích hợp AI agent, người viết prompt, QA và quản trị viên hệ thống mock.
-> **Phạm vi:** xác thực bằng Bearer API key, cách kết nối, khám phá và gọi 166 MCP tools của bộ mock enterprise (Mail, Jira, SharePoint, Calendar + Teams, Slack, Confluence, ServiceNow, Workday, Training, Room Booking, Competency, Salesforce, Okta) trên endpoint `/api/mcp`.
-> **Phiên bản:** 1.2.0 · Next.js 16 · SQLite mặc định (`node:sqlite`) hoặc PostgreSQL 16 · MCP protocol `2025-06-18` (tương thích `2025-03-26`, `2024-11-05`).
+> **Phạm vi:** xác thực bằng Bearer API key, cách kết nối, khám phá và gọi 204 MCP tools của bộ mock enterprise (Mail, Jira, SharePoint, Calendar + Teams, Slack, Telegram (mock Bot API), Confluence, ServiceNow, Workday, IT Devices, Training, Room Booking, Competency, Salesforce, Okta) trên endpoint `/api/mcp`.
+> **Phiên bản:** 1.4.0 · Next.js 16 · SQLite mặc định (`node:sqlite`) hoặc PostgreSQL 16 · MCP protocol `2025-06-18` (tương thích `2025-03-26`, `2024-11-05`).
 > **Bắt buộc từ v1.1.0:** mọi request tới `/api/mcp` và REST API phải gửi kèm `Authorization: Bearer <api-key>` (xem mục 2).
 
 ---
@@ -16,7 +16,7 @@
 | Transport | Streamable HTTP — **stateless** (không cần `Mcp-Session-Id`, không có SSE stream) |
 | Định dạng | JSON-RPC 2.0 (`POST`), hỗ trợ batch; `GET` trả `405` |
 | Xác thực | **Bearer API key bắt buộc** (`Authorization: Bearer <api-key>`, hoặc `X-API-Key`) — key có owner, scopes, trạng thái active/revoked, expires_at; xem mục 2 |
-| Số tool | **166** tools / 16 nhóm |
+| Số tool | **204** tools / 18 nhóm |
 | Kiểu trả về | `content[0].text` (JSON pretty-printed) + `structuredContent` (khi kết quả là object) |
 | Dữ liệu | **SQLite mặc định** (`~/.mock-mcp/mock-mcp.db`, zero-config) hoặc **PostgreSQL** (`DATABASE_URL=postgresql://…`) — dùng chung với UI và REST API, hành vi giống hệt nhau |
 | UI console | `http://localhost:3050/mcp` (catalog, cấu hình mẫu, playground) |
@@ -48,7 +48,7 @@ Authorization: Bearer acme_live_fa_7Hq2Lm9Xr4Tz8Kp3Wv6Nc1Bd5Gs0Jy
 | Tên | Raw key | Owner (acting user mặc định) | Scopes | Trạng thái |
 |---|---|---|---|---|
 | Full access — demo | `acme_live_fa_7Hq2Lm9Xr4Tz8Kp3Wv6Nc1Bd5Gs0Jy` | alex.chen@acme.com (CTO) | `*` (tất cả + quản lý key) | active |
-| Read-only analyst — demo | `acme_live_ro_3Bn8Vc2Mx6Qa1Zs9Lp4Tf7Hd0Kr5Wu` | priya.sharma@acme.com (VP Engineering) | `workspace:read`, `directory:read`, `mail:read`, `jira:read`, `sharepoint:read`, `calendar:read`, `teams:read`, `chat:read`, `docs:read`, `itsm:read`, `people:read`, `crm:read`, `identity:read`, `training:read`, `rooms:read`, `competency:read` | active |
+| Read-only analyst — demo | `acme_live_ro_3Bn8Vc2Mx6Qa1Zs9Lp4Tf7Hd0Kr5Wu` | priya.sharma@acme.com (VP Engineering) | `workspace:read`, `directory:read`, `mail:read`, `jira:read`, `sharepoint:read`, `calendar:read`, `teams:read`, `chat:read`, `docs:read`, `itsm:read`, `people:read`, `crm:read`, `identity:read`, `training:read`, `rooms:read`, `competency:read`, `devices:read`, `telegram:read` | active |
 | Sales assistant — demo | `acme_live_sa_9Kd4Wm1Pz7Xc3Vb8Nq2Lr6Tf5Hj0Gs` | james.wilson@acme.com (Director of Sales) | `workspace:*`, `directory:*`, `mail:*`, `calendar:*`, `teams:*`, `chat:*`, `crm:*`, `sharepoint:read`, `docs:read` | active |
 | Legacy reporting bot | `acme_live_rv_5Tz1Qp8Lm3Xc6Vb2Nq9Kr4Hd7Ws0Jy` | david.okafor@acme.com | `workspace:read`, `directory:read`, `itsm:read`, `crm:read` | revoked → **401** |
 | CI pipeline | `acme_live_ex_2Mp6Tk9Wc3Zx7Vb1Nq5Lr8Hd4Gs0Jy` | david.okafor@acme.com | `workspace:read`, `directory:read`, `jira:read`, `itsm:*` | expired → **401** |
@@ -65,11 +65,11 @@ Authorization: Bearer acme_live_fa_7Hq2Lm9Xr4Tz8Kp3Wv6Nc1Bd5Gs0Jy
 | `*` | Toàn bộ quyền, bao gồm quản lý API key |
 | `admin` | Chỉ quản lý API key (`/api/keys`) |
 
-`<system>`: `workspace`, `directory`, `mail`, `jira`, `sharepoint`, `calendar`, `teams`, `chat`, `docs`, `itsm`, `people`, `crm`, `identity`, `training`, `rooms`, `competency`. (16 system — key Read-only có 16 scope `*:read` và thấy **80 tool** chỉ đọc.)
+`<system>`: `workspace`, `directory`, `mail`, `jira`, `sharepoint`, `calendar`, `teams`, `chat`, `docs`, `itsm`, `people`, `crm`, `identity`, `training`, `rooms`, `competency`, `devices`, `telegram`. (18 system — key Read-only có 18 scope `*:read` và thấy **96 tool** chỉ đọc.)
 
-Ánh xạ nhóm MCP tool → system: Workspace→`workspace`, Directory→`directory`, Mail→`mail`, Jira→`jira`, SharePoint→`sharepoint`, Calendar→`calendar`, Teams→`teams`, Rooms→`rooms`, Slack→`chat`, Confluence→`docs`, ServiceNow→`itsm`, Workday→`people`, Training→`training`, Competency→`competency`, Salesforce→`crm`, Okta→`identity`.
+Ánh xạ nhóm MCP tool → system: Workspace→`workspace`, Directory→`directory`, Mail→`mail`, Jira→`jira`, SharePoint→`sharepoint`, Calendar→`calendar`, Teams→`teams`, Rooms→`rooms`, Slack→`chat`, Telegram→`telegram`, Confluence→`docs`, ServiceNow→`itsm`, Workday→`people`, Devices→`devices`, Training→`training`, Competency→`competency`, Salesforce→`crm`, Okta→`identity`.
 
-Ví dụ: `mail_send_email` cần `mail:write`; `mail_list_messages` cần `mail:read`; key chỉ có `jira:read, jira:write` sẽ thấy đúng **12 tool** Jira trong `tools/list`; key Sales assistant thấy **65 tool** (không có Jira/Okta/Training/Rooms/Competency, SharePoint/Confluence chỉ đọc); key Read-only thấy **80 tool** chỉ đọc.
+Ví dụ: `mail_send_email` cần `mail:write`; `mail_list_messages` cần `mail:read`; key chỉ có `jira:read, jira:write` sẽ thấy đúng **12 tool** Jira trong `tools/list`; key Sales assistant thấy **65 tool** (không có Jira/Okta/Training/Rooms/Competency, SharePoint/Confluence chỉ đọc); key Read-only thấy **96 tool** chỉ đọc.
 
 ### 2.4. Hành vi khi xác thực thất bại
 
@@ -310,7 +310,7 @@ Mỗi tool cần biết "ai" đang gửi mail / tạo issue / tổ chức họp.
 0. Mọi request gửi kèm header:  Authorization: Bearer <api-key>
 1. POST initialize              → nhận protocolVersion, capabilities, instructions (kèm thông tin key + scopes)
 2. POST notifications/initialized (notification, 202)
-3. POST tools/list              → danh sách tool + inputSchema, ĐÃ LỌC theo scopes của key (tối đa 166 với key "*")
+3. POST tools/list              → danh sách tool + inputSchema, ĐÃ LỌC theo scopes của key (tối đa 204 với key "*")
 4. POST tools/call {name, arguments}
 ```
 
@@ -355,11 +355,11 @@ Mỗi tool trong `tools/list` có `annotations`:
 
 ### Tool playground trên web
 
-Đăng nhập UI bằng API key (xem mục 2.6), mở `http://localhost:3050/mcp` → chọn tool trong **Tool playground** (form được sinh tự động từ JSON Schema) → **Run** → xem `Success`/`isError`, JSON phản hồi và envelope request. Có thể bấm **Try it** ở bất kỳ tool nào trong catalog để nạp sẵn vào playground. Đây là cách nhanh nhất để kiểm chứng tool trước khi đưa vào agent. Catalog hiển thị đầy đủ 166 tool kèm scope yêu cầu (`jira:read`, `mail:write`, …); playground gọi MCP bằng chính key đang đăng nhập, nên nếu key thiếu scope, tool sẽ trả `isError` với thông báo `Forbidden ... lacks required scope`.
+Đăng nhập UI bằng API key (xem mục 2.6), mở `http://localhost:3050/mcp` → chọn tool trong **Tool playground** (form được sinh tự động từ JSON Schema) → **Run** → xem `Success`/`isError`, JSON phản hồi và envelope request. Có thể bấm **Try it** ở bất kỳ tool nào trong catalog để nạp sẵn vào playground. Đây là cách nhanh nhất để kiểm chứng tool trước khi đưa vào agent. Catalog hiển thị đầy đủ 204 tool kèm scope yêu cầu (`jira:read`, `mail:write`, …); playground gọi MCP bằng chính key đang đăng nhập, nên nếu key thiếu scope, tool sẽ trả `isError` với thông báo `Forbidden ... lacks required scope`.
 
 ---
 
-## 6. Danh sách 166 MCP tools
+## 6. Danh sách 204 MCP tools
 
 Ký hiệu: *(read-only)* = chỉ đọc; *(destructive)* = thao tác xoá/huỷ. Các tool còn lại là ghi (tạo/cập nhật).
 
@@ -373,15 +373,17 @@ Ký hiệu: *(read-only)* = chỉ đọc; *(destructive)* = thao tác xoá/huỷ
 | Calendar | 8 | `/calendar` |
 | Teams | 2 | `/calendar`, `/teams/<code>` |
 | Rooms | 11 | `/rooms` |
-| Slack | 11 | `/slack` |
+| Slack | 18 | `/slack` |
+| Telegram | 14 | `/telegram` · `/api/telegram/bot/<token>/<method>` |
 | Confluence | 11 | `/confluence` |
 | ServiceNow | 8 | `/servicenow` |
 | Workday | 7 | `/workday` |
+| Devices | 17 | `/devices` |
 | Training | 24 | `/training` |
 | Competency | 12 | `/competency` |
 | Salesforce | 15 | `/salesforce` |
 | Okta | 14 | `/identity` |
-| **Tổng** | **166** | |
+| **Tổng** | **204** | |
 
 ### Workspace (2)
 - `workspace_digest` *(read-only)* — Daily briefing for a user
@@ -463,7 +465,7 @@ Ký hiệu: *(read-only)* = chỉ đọc; *(destructive)* = thao tác xoá/huỷ
 - `rooms_update_booking` — Reschedule or edit a booking
 - `rooms_cancel_booking` *(destructive)* — Cancel a booking
 
-### Slack (11)
+### Slack (18)
 - `chat_list_channels` *(read-only)* — List Slack-style channels
 - `chat_list_members` *(read-only)* — List channel members
 - `chat_list_messages` *(read-only)* — Read channel messages
@@ -475,6 +477,29 @@ Ký hiệu: *(read-only)* = chỉ đọc; *(destructive)* = thao tác xoá/huỷ
 - `chat_send_dm` — Send a direct message
 - `chat_list_dms` *(read-only)* — List direct message conversations
 - `chat_search_messages` *(read-only)* — Search chat messages
+- `chat_get_updates` *(read-only)* — Poll new Slack messages (conversation updates / long-poll)
+- `chat_edit_message` — Edit a Slack message
+- `chat_delete_message` *(destructive)* — Delete a Slack message
+- `chat_add_reaction` — Add an emoji reaction to a Slack message
+- `chat_remove_reaction` — Remove an emoji reaction from a Slack message
+- `chat_mark_read` — Mark a Slack channel or DM as read
+- `chat_list_unread` *(read-only)* — List unread Slack conversations
+
+### Telegram (14)
+- `telegram_summary` *(read-only)* — Telegram mock dashboard summary
+- `telegram_list_bots` *(read-only)* — List mock Telegram bots (with Bot API tokens)
+- `telegram_get_me` *(read-only)* — Get the selected Telegram bot identity (getMe)
+- `telegram_register_bot` — Register a new mock Telegram bot
+- `telegram_list_chats` *(read-only)* — List Telegram mock chats
+- `telegram_get_chat` *(read-only)* — Get Telegram chat details, members and typing state
+- `telegram_open_chat` — Open or create a Telegram chat (private with a bot/user or a group)
+- `telegram_list_messages` *(read-only)* — List Telegram chat messages
+- `telegram_get_updates` *(read-only)* — Poll Telegram bot updates (getUpdates with offset + long-poll)
+- `telegram_send_message` — Send a Telegram message as a bot (sendMessage)
+- `telegram_edit_message` — Edit a Telegram bot message (editMessageText)
+- `telegram_delete_message` *(destructive)* — Delete a Telegram bot message (deleteMessage)
+- `telegram_send_chat_action` — Send a Telegram chat action (typing indicator)
+- `telegram_search_messages` *(read-only)* — Search Telegram messages
 
 ### Confluence (11)
 - `docs_list_spaces` *(read-only)* — List Confluence-style spaces
@@ -507,6 +532,25 @@ Ký hiệu: *(read-only)* = chỉ đọc; *(destructive)* = thao tác xoá/huỷ
 - `people_list_time_off` *(read-only)* — List time-off requests
 - `people_decide_time_off` — Approve or reject a time-off request
 - `people_who_is_out` *(read-only)* — Who is out of office
+
+### Devices (17)
+- `devices_summary` *(read-only)* — Device registry & provisioning dashboard summary
+- `devices_list_assets` *(read-only)* — List device assets in inventory
+- `devices_get_asset` *(read-only)* — Get a device asset with ticket history
+- `devices_register_asset` — Register a new device asset in inventory
+- `devices_update_asset` — Update a device asset
+- `devices_retire_asset` *(destructive)* — Retire a device asset
+- `devices_delete_asset` *(destructive)* — Delete a device asset
+- `devices_employee_profile` *(read-only)* — Employee device profile, quota and tickets
+- `devices_list_tickets` *(read-only)* — List device provisioning tickets
+- `devices_get_ticket` *(read-only)* — Get a device provisioning ticket in detail
+- `devices_create_ticket` — Create a device provisioning ticket
+- `devices_check_ticket` — Check stock availability and employee quota for a ticket
+- `devices_approve_ticket` — Approve a checked device provisioning ticket
+- `devices_assign_assets` — Assign device asset codes to the employee account
+- `devices_provision_ticket` — Provision / hand over the assigned devices
+- `devices_close_ticket` — Close a provisioned device provisioning ticket
+- `devices_cancel_ticket` *(destructive)* — Cancel a device provisioning ticket
 
 ### Training (24)
 - `training_summary` *(read-only)* — Training dashboard summary
@@ -894,6 +938,124 @@ Quy tắc: giờ mở/đóng và giờ đặt phòng phải nằm trên lưới 
 
 Quy trình: `draft → self_submitted → manager_reviewed → finalized`; thang điểm 1–5 với nhãn mức: < 2 Needs Improvement, < 3 Developing, < 3.75 Proficient, < 4.5 Strong, ≥ 4.5 Outstanding. Điểm tổng là trung bình có trọng số của `finalRating * weight`. Item có `finalRating < targetLevel` được gợi ý khoá học đào tạo từ `trn_courses` theo `courseCodes` của competency. Xem lịch sử & hồ sơ kỹ năng qua `competency_employee_profile`.
 
+### 7.12. Đăng ký & cấp phát thiết bị cho nhân viên (IT Devices)
+
+Hạn mức mỗi nhân viên: **Case PC 1**, **Laptop 1**, **Monitor 2** + **+1 Monitor khi đang giữ ThinClient** (tối đa 3), **ThinClient 1**.
+
+```json
+// 1) Xem kho và hạn mức của nhân viên
+{"jsonrpc":"2.0","id":100,"method":"tools/call","params":{"name":"devices_employee_profile","arguments":{"email":"priya.sharma@acme.com"}}}
+
+// 2) Tạo ticket cấp phát (bước 1)
+{"jsonrpc":"2.0","id":101,"method":"tools/call","params":{"name":"devices_create_ticket","arguments":{
+  "employeeEmail":"james.wilson@acme.com","reason":"Sales workstation",
+  "items":[{"deviceType":"laptop","quantity":1},{"deviceType":"monitor","quantity":1}],"actor":"james.wilson@acme.com"
+}}}
+
+// 3) Kiểm kho + check giới hạn (bước 2) — fail sẽ trả isError kèm lý do, ticket giữ nguyên created
+{"jsonrpc":"2.0","id":102,"method":"tools/call","params":{"name":"devices_check_ticket","arguments":{"ticket":"PRV-2026-0023"}}}
+
+// 4) Approve (bước 3)
+{"jsonrpc":"2.0","id":103,"method":"tools/call","params":{"name":"devices_approve_ticket","arguments":{"ticket":"PRV-2026-0023","note":"Approved for sales"}}}
+
+// 5) Gán mã thiết bị vào tài khoản (bước 4) — tự chọn thiết bị in_stock hoặc truyền assetCodes
+{"jsonrpc":"2.0","id":104,"method":"tools/call","params":{"name":"devices_assign_assets","arguments":{"ticket":"PRV-2026-0023"}}}
+
+// 6) Cấp phát / bàn giao (bước 5)
+{"jsonrpc":"2.0","id":105,"method":"tools/call","params":{"name":"devices_provision_ticket","arguments":{"ticket":"PRV-2026-0023"}}}
+
+// 7) Đóng ticket (bước 6)
+{"jsonrpc":"2.0","id":106,"method":"tools/call","params":{"name":"devices_close_ticket","arguments":{"ticket":"PRV-2026-0023"}}}
+
+// Huỷ ticket ở bất kỳ bước nào trước khi closed — giải phóng thiết bị về kho + gửi email
+{"jsonrpc":"2.0","id":107,"method":"tools/call","params":{"name":"devices_cancel_ticket","arguments":{"ticket":"PRV-2026-0024","reason":"Changed desk layout"}}}
+```
+
+Mọi bước đều ghi event vào ticket và **gửi email** vào hệ thống Mail mock cho nhân viên (xem `devices_get_ticket.notifications` hoặc mailbox của nhân viên). Thiết bị đã có lịch sử ticket chỉ được `devices_retire_asset`, không xoá; thiết bị đang `reserved/assigned` không đổi trạng thái tay được.
+
+### 7.13. Slack — hội thoại hai chiều giữa agent và người dùng
+
+Cấu hình agent: xác định user mà agent đóng vai (ví dụ `alex.chen@acme.com` hoặc một API key có owner là nhân viên), sau đó lặp vòng **poll → xử lý → trả lời**:
+
+```json
+// 1) Lấy cursor hiện tại (không truyền afterId ⇒ không trả lịch sử cũ)
+{"jsonrpc":"2.0","id":120,"method":"tools/call","params":{"name":"chat_get_updates","arguments":{
+  "channel":"general","email":"alex.chen@acme.com"
+}}}
+// → { "cursor": 123, "messages": [] }
+
+// 2) Long-poll chờ tin mới (0–30 giây), loại tin của chính listener
+{"jsonrpc":"2.0","id":121,"method":"tools/call","params":{"name":"chat_get_updates","arguments":{
+  "channel":"general","email":"alex.chen@acme.com","afterId":123,"waitSeconds":25
+}}}
+// → { "cursor": 124, "messages":[{ "id":124, "authorEmail":"priya.sharma@acme.com", "body":"..." }] }
+
+// 3) Trả lời trong thread / channel (clientMsgId giúp retry không bị trùng tin)
+{"jsonrpc":"2.0","id":122,"method":"tools/call","params":{"name":"chat_post_message","arguments":{
+  "channel":"general","author":"alex.chen@acme.com","body":"Đã kiểm tra, mình xử lý ngay.",
+  "parentId":124,"clientMsgId":"reply-124"
+}}}
+
+// 4) Reaction / sửa / xoá / đánh dấu đã đọc / xem unread
+{"jsonrpc":"2.0","id":123,"method":"tools/call","params":{"name":"chat_add_reaction","arguments":{"messageId":124,"emoji":"eyes","email":"alex.chen@acme.com"}}}
+{"jsonrpc":"2.0","id":124,"method":"tools/call","params":{"name":"chat_edit_message","arguments":{"messageId":124,"body":"Đã kiểm tra và xử lý xong.","actor":"alex.chen@acme.com"}}}
+{"jsonrpc":"2.0","id":125,"method":"tools/call","params":{"name":"chat_mark_read","arguments":{"channel":"general","email":"alex.chen@acme.com"}}}
+{"jsonrpc":"2.0","id":126,"method":"tools/call","params":{"name":"chat_list_unread","arguments":{"email":"alex.chen@acme.com"}}}
+```
+
+Ghi chú: `chat_get_updates` trả về tin ở mọi channel/DM mà `email` là thành viên (hoặc chỉ `channel` nếu truyền vào), bao gồm cả thread reply (`parentId`). Tin của chính listener bị loại mặc định (`includeOwn:true` để lấy cả). `chat_delete_message` là soft-delete (tombstone). UI Slack tự refresh mỗi 3 giây và hiển thị reaction/edited/tombstone.
+
+### 7.14. Telegram — agent trò chuyện với con người qua mock Telegram Bot
+
+Có 2 cách tương đương để agent làm việc với bot:
+
+**A. Qua MCP tools `telegram_*`:**
+
+```json
+// 1) Xem bot + token + chat đang có (ví dụ bot @acme_helpdesk_bot, chat private với Alex là 700000101)
+{"jsonrpc":"2.0","id":130,"method":"tools/call","params":{"name":"telegram_list_bots","arguments":{}}}
+{"jsonrpc":"2.0","id":131,"method":"tools/call","params":{"name":"telegram_list_chats","arguments":{"email":"alex.chen@acme.com"}}}
+
+// 2) Poll update của bot (giống getUpdates; offset = nextOffset từ lần trước để xác nhận update cũ)
+{"jsonrpc":"2.0","id":132,"method":"tools/call","params":{"name":"telegram_get_updates","arguments":{
+  "bot":"acme_helpdesk_bot","timeoutSeconds":25
+}}}
+// → { "updates":[{ "updateId":6, "message":{ "chatId":700000101, "messageId":4, "fromType":"user", "fromName":"Alex Chen", "text":"..." } }], "nextOffset":7 }
+
+// 3) Gửi "typing" rồi trả lời trong chat (reply vào message 4)
+{"jsonrpc":"2.0","id":133,"method":"tools/call","params":{"name":"telegram_send_chat_action","arguments":{"bot":"acme_helpdesk_bot","chatId":700000101,"action":"typing"}}}
+{"jsonrpc":"2.0","id":134,"method":"tools/call","params":{"name":"telegram_send_message","arguments":{
+  "bot":"acme_helpdesk_bot","chatId":700000101,"text":"Mình đã tạo ticket cấp phát monitor nhé.","replyToMessageId":4
+}}}
+
+// 4) Sửa / xoá tin của bot, tìm kiếm
+{"jsonrpc":"2.0","id":135,"method":"tools/call","params":{"name":"telegram_edit_message","arguments":{"bot":"acme_helpdesk_bot","chatId":700000101,"messageId":5,"text":"Đã tạo ticket PRV-2026-0025."}}}
+{"jsonrpc":"2.0","id":136,"method":"tools/call","params":{"name":"telegram_delete_message","arguments":{"bot":"acme_helpdesk_bot","chatId":700000101,"messageId":5}}}
+```
+
+**B. Qua mock Telegram Bot API (dùng thư viện/bot framework thật):**
+
+```bash
+BASE=http://localhost:3050/api/telegram/bot/7001001:ACME-HELPDESK-9f2c1a7b
+
+curl "$BASE/getMe"
+curl "$BASE/getUpdates?timeout=0&limit=10"
+curl "$BASE/getUpdates?offset=7"     # xác nhận các update < 7
+curl -X POST "$BASE/sendMessage" -H 'Content-Type: application/json' \
+  -d '{"chat_id":700000101,"text":"Hello Alex","reply_to_message_id":4}'
+curl -X POST "$BASE/editMessageText" -H 'Content-Type: application/json' \
+  -d '{"chat_id":700000101,"message_id":5,"text":"Updated"}'
+curl -X POST "$BASE/deleteMessage" -H 'Content-Type: application/json' \
+  -d '{"chat_id":700000101,"message_id":5}'
+curl -X POST "$BASE/sendChatAction" -H 'Content-Type: application/json' \
+  -d '{"chat_id":700000101,"action":"typing"}'
+curl "$BASE/getChat?chat_id=700000101"
+```
+
+- Endpoint `/api/telegram/bot/<token>/<method>` trả JSON chuẩn Telegram `{ "ok": true, "result": ... }` / `{ "ok": false, "error_code": 401, "description": "Unauthorized" }`; **xác thực bằng bot token trong URL** (không cần Bearer API key của suite, giống api.telegram.org). Các REST khác `/api/telegram/*` vẫn cần Bearer key + scope `telegram`.
+- Người dùng trên UI `/telegram` nhắn tin với bot → hệ thống tạo update trong hàng đợi của mọi bot active là thành viên chat (`getUpdates` nhận được); bot trả lời bằng `sendMessage`/`telegram_send_message` → tin xuất hiện ngay trong UI (poll 2.5 giây) kèm badge **bot**. `sendChatAction(typing)` hiển thị trạng thái đang nhập ~8 giây.
+- Token demo: `7001001:ACME-HELPDESK-9f2c1a7b` (@acme_helpdesk_bot), `7001002:ACME-HR-4d8e2f6a` (@acme_hr_bot), `7001003:ACME-LMS-7b3c9d1e` (@acme_training_bot). Chat private demo: 700000101 (Alex ↔ helpdesk), 700000102 (Priya ↔ HR), 700000103 (Lucas ↔ training); supergroup `-700000201` (Engineering On-call, gồm helpdesk bot).
+
 ## 8. Gợi ý prompt cho agent
 
 - *"Cho tôi daily briefing của Alex Chen hôm nay, sau đó soạn nháp trả lời 2 email quan trọng nhất (chỉ lưu draft, chưa gửi)."*
@@ -913,13 +1075,13 @@ Quy trình: `draft → self_submitted → manager_reviewed → finalized`; thang
 | `401 Unauthorized: missing API key` | Client chưa gửi header `Authorization: Bearer <key>`. Thêm header vào cấu hình MCP client, hoặc `MCP_API_KEY` cho stdio bridge. |
 | `401 invalid_key` / `key_revoked` / `key_expired` | Key sai, đã bị thu hồi hoặc hết hạn. Dùng demo key ở mục 2.2 hoặc tạo key mới ở `/api-keys` (cần key có scope `admin`). |
 | `403 insufficient_scope` / MCP `Forbidden: ... lacks required scope` | Key thiếu scope (ví dụ key Read-only gọi `mail_send_email` cần `mail:write`). Dùng key rộng hơn hoặc tạo key có scope cần thiết. |
-| `tools/list` chỉ trả về một phần tool | Đúng thiết kế: danh sách được lọc theo scope của key. Key `*` thấy đủ 166 tool; key Read-only thấy 80 tool chỉ đọc; key Sales assistant thấy 65 tool. |
+| `tools/list` chỉ trả về một phần tool | Đúng thiết kế: danh sách được lọc theo scope của key. Key `*` thấy đủ 204 tool; key Read-only thấy 96 tool chỉ đọc; key Sales assistant thấy 65 tool. |
 | UI hiện màn hình “Sign in with an API key” | UI yêu cầu key. Bấm 1 trong 3 demo key hoặc dán key đã tạo. Key lưu trong `localStorage` + cookie `acme_api_key`; bấm **Sign out** để xoá. |
 | Trang API Keys báo “Key management requires the admin scope” | Key đang đăng nhập không có `*` hoặc `admin` (ví dụ key Read-only). Đăng xuất và đăng nhập bằng key Full access. |
 | Link tải file SharePoint trả 401 | Link tải trực tiếp dựa vào cookie `acme_api_key` do UI thiết lập sau khi đăng nhập; nếu gọi bằng curl hãy gửi `Authorization: Bearer <key>`. |
 | `GET /api/mcp` trả 405 | Đúng thiết kế: endpoint chỉ nhận `POST` (không hỗ trợ SSE stream). Client phải dùng Streamable HTTP hoặc stdio bridge. |
 | Client báo không đọc được SSE | Một số client gửi `Accept: text/event-stream` và chờ stream; server trả `application/json` trực tiếp. Nếu client không chấp nhận, dùng stdio bridge. |
-| `Unknown tool "..."` (-32602) | Sai tên tool; gọi `tools/list` để lấy danh sách mới nhất (166 tool). |
+| `Unknown tool "..."` (-32602) | Sai tên tool; gọi `tools/list` để lấy danh sách mới nhất (204 tool). |
 | `Unknown user "..."` (isError) | Email không có trong directory; dùng `directory_list_users` / `directory_find_user`. |
 | `isError: true` khi chuyển trạng thái Jira | Sai workflow — xem bảng transition ở mục 6.1. |
 | `403` / `Only the organizer can ...` | Truyền đúng `actor` là organizer của event (hoặc default actor nếu organizer là Alex). |
@@ -962,7 +1124,8 @@ Mỗi hệ thống có REST API cùng chức năng với MCP (dùng bởi UI). C
 | Jira | `/api/jira/*` | `GET /api/jira/issues?project=OPS` · `POST /api/jira/issues` · `PATCH /api/jira/issues/:key` · `POST /api/jira/issues/:key/transitions` · `POST /api/jira/issues/:key/comments` |
 | SharePoint | `/api/sharepoint/*` | `GET /api/sharepoint/items?site=engineering&path=/Runbooks` · `POST /api/sharepoint/files` · `PUT /api/sharepoint/items/:id/content` · `GET /api/sharepoint/items/:id/content` (raw download) · `GET /api/sharepoint/items/:id/versions` · `POST /api/sharepoint/items/:id/shares` |
 | Calendar | `/api/calendar/*` | `GET /api/calendar/events?email=&start=&end=` · `POST /api/calendar/events` · `POST /api/calendar/events/:id/respond` · `GET /api/calendar/invitations?email=&pending=1` · `GET /api/calendar/availability?emails=a,b&start=&end=` · `GET /api/calendar/meetings/:code` |
-| Slack | `/api/chat/*` | `GET /api/chat/channels?email=` · `GET/POST /api/chat/channels/:name/messages` · `GET /api/chat/messages/:id/thread` · `POST /api/chat/dms` |
+| Slack | `/api/chat/*` | `GET /api/chat/channels?email=` · `GET/POST /api/chat/channels/:name/messages` · `GET /api/chat/messages/:id/thread` · `POST /api/chat/dms` · `GET /api/chat/updates?channel=&email=&afterId=&waitSeconds=` · `GET /api/chat/unread?email=` · `POST /api/chat/channels/:name/read` · `PATCH/DELETE /api/chat/messages/:id` · `POST /api/chat/messages/:id/reactions` · `DELETE /api/chat/messages/:id/reactions/:emoji` |
+| Telegram | `/api/telegram/*` + Bot API `/api/telegram/bot/:token/:method` | API key: `GET /api/telegram/summary` · `GET/POST /api/telegram/bots` · `GET /api/telegram/chats?email=` · `POST /api/telegram/chats` · `GET/POST /api/telegram/chats/:chatId/messages` · `GET /api/telegram/updates?bot=&offset=&timeoutSeconds=` · `GET /api/telegram/search?q=` · Bot API (bot token URL): `getMe` · `getUpdates` · `sendMessage` · `editMessageText` · `deleteMessage` · `sendChatAction` · `getChat` |
 | Confluence | `/api/docs/*` | `GET /api/docs/pages?space=ENG` · `POST /api/docs/pages` · `PATCH /api/docs/pages/:id` · `POST /api/docs/pages/:id/comments` |
 | ServiceNow | `/api/itsm/*` | `GET /api/itsm/tickets?openOnly=1` · `POST /api/itsm/tickets` · `POST /api/itsm/tickets/:number/resolve` · `GET /api/itsm/summary` |
 | Workday | `/api/people/*` | `GET /api/people/employees` · `POST /api/people/time-off` · `POST /api/people/time-off/:id/decision` · `GET /api/people/who-is-out` |
@@ -971,9 +1134,10 @@ Mỗi hệ thống có REST API cùng chức năng với MCP (dùng bởi UI). C
 | Training | `/api/training/*` | `GET /api/training/summary` · `GET /api/training/courses?audience=fresher` · `POST /api/training/courses` · `POST /api/training/courses/:code/exams` · `POST /api/training/classes` · `POST /api/training/classes/:id/trainees` · `POST /api/training/results` · `GET /api/training/transcripts/:email` |
 | Room Booking | `/api/rooms/*` | `GET /api/rooms` · `POST /api/rooms/rooms` · `GET /api/rooms/availability?date=YYYY-MM-DD` · `GET /api/rooms/bookings?date=YYYY-MM-DD` · `POST /api/rooms/bookings` · `PATCH/DELETE /api/rooms/bookings/:id` |
 | Competency | `/api/competency/*` | `GET /api/competency/summary` · `GET /api/competency/competencies` · `GET /api/competency/assessments` · `POST /api/competency/assessments` · `POST /api/competency/assessments/:id/self` · `POST /api/competency/assessments/:id/manager-review` · `POST /api/competency/assessments/:id/finalize` · `GET /api/competency/employees/:email/profile` |
+| IT Devices | `/api/devices/*` | `GET /api/devices/assets?deviceType=monitor&status=in_stock` · `POST /api/devices/assets` · `PATCH/DELETE /api/devices/assets/:ref` · `POST /api/devices/assets/:ref/retire` · `GET /api/devices/tickets` · `POST /api/devices/tickets` · `POST /api/devices/tickets/:ref/check\|approve\|assign\|provision\|close\|cancel` · `GET /api/devices/employees/:email/profile` · `GET /api/devices/summary` |
 
-**UI routes:** `/` (Overview), `/mail`, `/jira`, `/sharepoint`, `/calendar`, `/rooms`, `/teams/<meetingCode>`, `/slack`, `/confluence`, `/servicenow`, `/workday`, `/training`, `/competency`, `/salesforce`, `/identity`, `/mcp` (MCP Console), `/api-keys` (API Keys).
+**UI routes:** `/` (Overview), `/mail`, `/jira`, `/sharepoint`, `/calendar`, `/rooms`, `/teams/<meetingCode>`, `/slack`, `/telegram`, `/confluence`, `/servicenow`, `/workday`, `/devices`, `/training`, `/competency`, `/salesforce`, `/identity`, `/mcp` (MCP Console), `/api-keys` (API Keys).
 
-**Xác thực REST:** mọi endpoint dưới `/api/*` (trừ thông báo `GET /api/mcp`) yêu cầu `Authorization: Bearer <api-key>` (hoặc `X-API-Key`). Quyền theo phương thức: `GET` cần `<system>:read`, `POST/PATCH/PUT/DELETE` cần `<system>:write`; `/api/keys` và `/api/auth/me` cần scope `admin` (riêng `/api/auth/me` chỉ cần key hợp lệ). `/api/users` thuộc system `directory`, `/api/dashboard` thuộc `workspace`.
+**Xác thực REST:** mọi endpoint dưới `/api/*` (trừ thông báo `GET /api/mcp` và mock Telegram Bot API `/api/telegram/bot/<token>/<method>` xác thực bằng bot token trong URL) yêu cầu `Authorization: Bearer <api-key>` (hoặc `X-API-Key`). Quyền theo phương thức: `GET` cần `<system>:read`, `POST/PATCH/PUT/DELETE` cần `<system>:write`; `/api/keys` và `/api/auth/me` cần scope `admin` (riêng `/api/auth/me` chỉ cần key hợp lệ). `/api/users` thuộc system `directory`, `/api/dashboard` thuộc `workspace`.
 
 **Actor trong REST:** mặc định là owner của API key; có thể truyền `?actor=email` (query) hoặc header `X-User-Email`, hoặc field `actor` / `mailbox` trong body để thao tác thay mặt người khác.

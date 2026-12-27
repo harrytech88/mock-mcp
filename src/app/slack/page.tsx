@@ -37,7 +37,7 @@ function SlackPage() {
   }, [sp]);
 
   useEffect(() => {
-    const id = setInterval(() => setTick((t) => t + 1), 8000);
+    const id = setInterval(() => setTick((t) => t + 1), 3000);
     return () => clearInterval(id);
   }, []);
 
@@ -124,6 +124,15 @@ function SlackPage() {
 
   function colorFor(e: string) { return users.find((u) => u.email === e)?.avatarColor || '#5a6b7b'; }
 
+  async function toggleReaction(m: any, emoji: string) {
+    const mine = (m.reactionDetails || []).some((r: any) => r.emoji === emoji && (r.users || []).some((u: string) => u.toLowerCase() === email.toLowerCase()));
+    try {
+      if (mine) await api(`/api/chat/messages/${m.id}/reactions/${encodeURIComponent(emoji)}`, { method: 'DELETE', body: { email } });
+      else await api(`/api/chat/messages/${m.id}/reactions`, { method: 'POST', body: { emoji, email } });
+      refresh();
+    } catch (e: any) { toast.push(e.message, 'error'); }
+  }
+
   return (
     <div className="page" style={{ paddingBottom: 20 }}>
       <div className="page-header" style={{ marginBottom: 12 }}>
@@ -202,13 +211,22 @@ function SlackPage() {
                             <span className="slack-author">{m.authorName}</span>
                             <span className="slack-time">{fmtTime(m.createdAt)}</span>
                             {m.authorEmail === email && <span className="tiny muted">· you</span>}
+                            {m.editedAt && !m.isDeleted && <span className="tiny muted">· edited</span>}
                           </div>
-                          <div className="slack-body">{m.body}</div>
+                          <div className="slack-body" style={m.isDeleted ? { fontStyle: 'italic', color: 'var(--ink-400)' } : undefined}>{m.body}</div>
+                          {(m.reactionDetails || []).length > 0 && (
+                            <div className="row wrap" style={{ gap: 4, marginTop: 4 }}>
+                              {m.reactionDetails.map((r: any) => (
+                                <button key={r.emoji} type="button" className="tag" style={{ border: 'none', cursor: 'pointer' }} title={r.users.join(', ')} onClick={() => toggleReaction(m, r.emoji)}>{r.emoji} {r.count}</button>
+                              ))}
+                            </div>
+                          )}
                           <div className="row" style={{ gap: 12 }}>
                             {m.replyCount > 0 && (
                               <button className="slack-replies" onClick={() => openThread(m.id)}><Icon name="chat" size={12} /> {m.replyCount} {m.replyCount === 1 ? 'reply' : 'replies'} · last {fmtRelative(m.lastReplyAt)}</button>
                             )}
                             <button className="slack-replies" style={{ color: 'var(--ink-500)' }} onClick={() => openThread(m.id)}><Icon name="reply" size={12} /> Reply</button>
+                            {!m.isDeleted && <button className="slack-replies" style={{ color: 'var(--ink-500)' }} onClick={() => toggleReaction(m, '👍')}>👍 React</button>}
                           </div>
                         </div>
                       </div>
@@ -245,8 +263,8 @@ function SlackPage() {
                   <div key={m.id} className="slack-msg" style={i === 0 ? { borderBottom: '1px solid var(--line-100)', borderRadius: 0, paddingBottom: 12 } : undefined}>
                     <Avatar name={m.authorName} color={m.authorColor} size="sm" />
                     <div className="grow" style={{ minWidth: 0 }}>
-                      <div className="slack-msg-head"><span className="slack-author" style={{ fontSize: 13 }}>{m.authorName}</span><span className="slack-time">{fmtRelative(m.createdAt)}</span></div>
-                      <div className="slack-body" style={{ fontSize: 13 }}>{m.body}</div>
+                      <div className="slack-msg-head"><span className="slack-author" style={{ fontSize: 13 }}>{m.authorName}</span><span className="slack-time">{fmtRelative(m.createdAt)}</span>{m.editedAt && !m.isDeleted && <span className="tiny muted">· edited</span>}</div>
+                      <div className="slack-body" style={{ fontSize: 13, ...(m.isDeleted ? { fontStyle: 'italic', color: 'var(--ink-400)' } : {}) }}>{m.body}</div>
                     </div>
                   </div>
                 ))}

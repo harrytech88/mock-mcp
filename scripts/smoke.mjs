@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * End-to-end smoke test for the Acme Enterprise Mock Suite.
- * Exercises the MCP endpoint (all 16 tool groups, mutations included), the REST API,
+ * Exercises the MCP endpoint (all 18 tool groups, mutations included), the REST API,
  * every UI route and the stdio bridge against a running server.
  *
  * Usage:  npm run smoke            (server must be running on http://localhost:3050)
@@ -113,7 +113,7 @@ async function main() {
   currentKey = READONLY_KEY;
   const roList = await rpc('tools/list');
   const roTools = roList.result?.tools || [];
-  check('read-only key: tools/list filtered to read-only tools', roTools.length > 0 && roTools.every((t) => t.annotations.readOnlyHint === true) && !roTools.some((t) => t.name === 'mail_send_email'), `got ${roTools.length}`);
+  check('read-only key: tools/list filtered to read-only tools', roTools.length === 96 && roTools.every((t) => t.annotations.readOnlyHint === true) && !roTools.some((t) => t.name === 'mail_send_email'), `got ${roTools.length}`);
   const roRead = await tool('mail_list_messages', { folder: 'inbox', limit: 1 });
   check('read-only key: read tool allowed', roRead.isError === false);
   const roWrite = await tool('mail_send_email', { to: ['priya.sharma@acme.com'], subject: 'x', body: 'x' });
@@ -121,7 +121,7 @@ async function main() {
   const roInit = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '1' } });
   check('initialize instructions include key name, owner and granted scopes', /Read-only analyst/.test(roInit.result.instructions) && /priya\.sharma@acme\.com/.test(roInit.result.instructions) && /Granted scopes:/.test(roInit.result.instructions));
   const roMe = await http('GET', '/api/auth/me');
-  check('read-only key: owner is Priya and becomes the default actor', roMe.json?.owner?.email === 'priya.sharma@acme.com' && roMe.json?.scopes?.length === 16);
+  check('read-only key: owner is Priya and becomes the default actor', roMe.json?.owner?.email === 'priya.sharma@acme.com' && roMe.json?.scopes?.length === 18);
   const roDigest = await tool('workspace_digest', {});
   check('read-only key: default actor for tools = key owner (Priya)', roDigest.isError === false && roDigest.data?.user?.email === 'priya.sharma@acme.com', roDigest.text?.slice(0, 140));
   const roMail = await tool('mail_list_folders', {});
@@ -134,6 +134,16 @@ async function main() {
   check('read-only key: competency:read scope allows competency tools', roComp.isError === false && roComp.data?.competencies?.total === 13);
   const roTrainingWrite = await tool('training_create_course', { code: 'RO-999', title: 'should be forbidden' });
   check('read-only key: training write tool → isError Forbidden (training:write)', roTrainingWrite.isError === true && /training:write/.test(roTrainingWrite.text), roTrainingWrite.text);
+  const roDevices = await tool('devices_summary', {});
+  check('read-only key: devices:read scope allows device tools', roDevices.isError === false && roDevices.data?.assets?.total === 63 && roDevices.data?.tickets?.active === 5, roDevices.text?.slice(0, 180));
+  const roDevicesWrite = await tool('devices_create_ticket', { employeeEmail: 'james.wilson@acme.com', items: [{ deviceType: 'laptop', quantity: 1 }] });
+  check('read-only key: devices write tool → isError Forbidden (devices:write)', roDevicesWrite.isError === true && /devices:write/.test(roDevicesWrite.text), roDevicesWrite.text);
+  const roTelegram = await tool('telegram_summary', {});
+  check('read-only key: telegram:read scope allows telegram tools', roTelegram.isError === false && roTelegram.data?.bots?.total === 3 && roTelegram.data?.chats?.total === 4 && roTelegram.data?.updates?.pending === 5, roTelegram.text?.slice(0, 200));
+  const roTelegramWrite = await tool('telegram_send_message', { bot: 'acme_helpdesk_bot', chatId: 700000101, text: 'should be forbidden' });
+  check('read-only key: telegram write tool → isError Forbidden (telegram:write)', roTelegramWrite.isError === true && /telegram:write/.test(roTelegramWrite.text), roTelegramWrite.text);
+  const roSlackUpdates = await tool('chat_get_updates', { channel: 'general', email: 'alex.chen@acme.com', afterId: 0, limit: 1 });
+  check('read-only key: Slack conversation polling tool allowed', roSlackUpdates.isError === false && Array.isArray(roSlackUpdates.data?.messages), roSlackUpdates.text?.slice(0, 140));
   const roKeys = await http('GET', '/api/keys');
   check('read-only key cannot manage API keys → 403 admin', roKeys.status === 403 && roKeys.json?.requiredScope === 'admin');
   // sales assistant key
@@ -164,7 +174,7 @@ async function main() {
   check('ping returns {}', ping.result && Object.keys(ping.result).length === 0);
   const list = await rpc('tools/list');
   const tools = list.result?.tools || [];
-  check('tools/list returns >= 166 tools', tools.length >= 166, `got ${tools.length}`);
+  check('tools/list returns >= 204 tools', tools.length >= 204, `got ${tools.length}`);
   check('every tool has name, description and object inputSchema', tools.every((t) => t.name && t.description && t.inputSchema?.type === 'object'));
   check('tool names are unique', new Set(tools.map((t) => t.name)).size === tools.length);
   const names = new Set(tools.map((t) => t.name));
@@ -341,6 +351,139 @@ async function main() {
   check('chat_send_dm creates/uses DM channel', dm.data?.channel?.name?.startsWith('dm-') && dm.data?.with === 'diego.morales@acme.com', dm.text);
   const dms = await tool('chat_list_dms', { email: 'diego.morales@acme.com' });
   check('chat_list_dms includes new conversation', dms.data?.some((d) => d.name === dm.data.channel.name));
+
+
+  // Slack conversation integration helpers
+  const cursorStart = await tool('chat_get_updates', { channel: chName, email: 'alex.chen@acme.com' });
+  check('chat_get_updates without afterId returns a cursor and no history', cursorStart.isError === false && cursorStart.data?.cursor > 0 && cursorStart.data?.messages?.length === 0, cursorStart.text?.slice(0, 200));
+  const clientId = `smoke-cmsg-${TS}`;
+  const slackNew = await tool('chat_post_message', { channel: chName, body: `Conversation reply ${TS}`, author: 'priya.sharma@acme.com', clientMsgId: clientId });
+  const slackDup = await tool('chat_post_message', { channel: chName, body: `Conversation reply ${TS}`, author: 'priya.sharma@acme.com', clientMsgId: clientId });
+  check('chat_post_message clientMsgId makes retries idempotent', slackNew.data?.id && slackDup.data?.id === slackNew.data.id && slackDup.data?.duplicate === true, slackDup.text?.slice(0, 180));
+  const slackUpdates = await tool('chat_get_updates', { channel: chName, email: 'alex.chen@acme.com', afterId: cursorStart.data.cursor });
+  check('chat_get_updates returns new message after cursor with channel info', slackUpdates.data?.messages?.length === 1 && slackUpdates.data.messages[0].body === `Conversation reply ${TS}` && slackUpdates.data.messages[0].channelName === chName && slackUpdates.data.cursor === slackNew.data.id, slackUpdates.text?.slice(0, 220));
+  const ownSlack = await tool('chat_post_message', { channel: chName, body: `Own note ${TS}`, author: 'alex.chen@acme.com' });
+  const updatesOwnExcluded = await tool('chat_get_updates', { channel: chName, email: 'alex.chen@acme.com', afterId: slackUpdates.data.cursor });
+  check('chat_get_updates excludes own messages by default and advances cursor', updatesOwnExcluded.data?.messages?.length === 0 && updatesOwnExcluded.data?.cursor === ownSlack.data.id, updatesOwnExcluded.text?.slice(0, 180));
+  const updatesOwnIncluded = await tool('chat_get_updates', { channel: chName, email: 'alex.chen@acme.com', afterId: slackUpdates.data.cursor, includeOwn: true });
+  check('chat_get_updates includeOwn returns own message', updatesOwnIncluded.data?.messages?.length === 1 && updatesOwnIncluded.data.messages[0].authorEmail === 'alex.chen@acme.com');
+  const longPollP = tool('chat_get_updates', { channel: chName, email: 'alex.chen@acme.com', afterId: updatesOwnIncluded.data.cursor, waitSeconds: 3 });
+  await new Promise((r) => setTimeout(r, 450));
+  const slackLongPost = await tool('chat_post_message', { channel: chName, body: `Long poll reply ${TS}`, author: 'priya.sharma@acme.com' });
+  const longPollRes = await longPollP;
+  check('chat_get_updates long-poll waits for a new message', longPollRes.data?.messages?.length === 1 && longPollRes.data.messages[0].body === `Long poll reply ${TS}` && longPollRes.data.cursor === slackLongPost.data.id, longPollRes.text?.slice(0, 220));
+  const editWrong = await tool('chat_edit_message', { messageId: slackNew.data.id, body: 'nope', actor: 'alex.chen@acme.com' });
+  check('chat_edit_message rejects non-author', editWrong.isError === true && /author/i.test(editWrong.text), editWrong.text);
+  const editOk = await tool('chat_edit_message', { messageId: slackNew.data.id, body: `Conversation reply ${TS} (edited)`, actor: 'priya.sharma@acme.com' });
+  check('chat_edit_message updates body + editedAt', editOk.data?.body?.includes('(edited)') && Boolean(editOk.data?.editedAt) && editOk.data?.editedBy === 'priya.sharma@acme.com', editOk.text?.slice(0, 200));
+  const reactAdd = await tool('chat_add_reaction', { messageId: slackNew.data.id, emoji: 'thumbsup', email: 'alex.chen@acme.com' });
+  check('chat_add_reaction adds emoji and reaction details', reactAdd.data?.reactionDetails?.some((r) => r.emoji === 'thumbsup' && r.count === 1 && r.users.includes('alex.chen@acme.com')), reactAdd.text?.slice(0, 200));
+  const reactAdd2 = await tool('chat_add_reaction', { messageId: slackNew.data.id, emoji: '👍', email: 'priya.sharma@acme.com' });
+  const reactRemove = await tool('chat_remove_reaction', { messageId: slackNew.data.id, emoji: 'thumbsup', email: 'alex.chen@acme.com' });
+  check('chat_remove_reaction removes only the actor reaction', reactAdd2.data?.reactionDetails?.length === 2 && reactRemove.data?.reactionDetails?.length === 1 && reactRemove.data.reactionDetails[0].emoji === '👍', reactRemove.text?.slice(0, 200));
+  const unreadBefore = await tool('chat_list_unread', { email: 'alex.chen@acme.com' });
+  const unreadCh = unreadBefore.data?.channels?.find((c) => c.name === chName);
+  check('chat_list_unread reports unread messages for member', unreadCh?.unreadCount >= 3 && unreadBefore.data?.totalUnread >= unreadCh.unreadCount, unreadBefore.text?.slice(0, 200));
+  const markRead = await tool('chat_mark_read', { channel: chName, email: 'alex.chen@acme.com' });
+  const unreadAfter = await tool('chat_list_unread', { email: 'alex.chen@acme.com' });
+  check('chat_mark_read resets unread for the channel', markRead.data?.unreadCount === 0 && markRead.data?.lastReadMessageId >= slackLongPost.data.id && (unreadAfter.data?.channels?.find((c) => c.name === chName)?.unreadCount ?? -1) === 0, markRead.text?.slice(0, 180));
+  const markReadNonMember = await tool('chat_mark_read', { channel: chName, email: 'marcus.johnson@acme.com' });
+  check('chat_mark_read requires channel membership (403)', markReadNonMember.isError === true && /not a member/i.test(markReadNonMember.text), markReadNonMember.text);
+  const delWrong = await tool('chat_delete_message', { messageId: slackNew.data.id, actor: 'alex.chen@acme.com' });
+  check('chat_delete_message rejects non-author', delWrong.isError === true && /author/i.test(delWrong.text), delWrong.text);
+  const delOk = await tool('chat_delete_message', { messageId: slackNew.data.id, actor: 'priya.sharma@acme.com' });
+  const listAfterDel = await tool('chat_list_messages', { channel: chName });
+  check('chat_delete_message soft-deletes to a tombstone', delOk.data?.isDeleted === true && delOk.data?.body === 'This message was deleted.' && listAfterDel.data?.messages?.some((m) => m.id === slackNew.data.id && m.isDeleted), delOk.text?.slice(0, 200));
+  const updatesAfterId = await tool('chat_list_messages', { channel: chName, afterId: slackUpdates.data.cursor });
+  check('chat_list_messages supports afterId incremental fetch', updatesAfterId.data?.messages?.some((m) => m.id === slackLongPost.data.id), updatesAfterId.text?.slice(0, 180));
+
+  // ── Telegram mock (bots + Bot API) ──────────────────────────
+  console.log('\nTelegram mock');
+  const tgSum = await tool('telegram_summary', {});
+  check('telegram_summary initial bots/chats/messages/updates', tgSum.data?.bots?.total === 3 && tgSum.data?.bots?.active === 3 && tgSum.data?.chats?.total === 4 && tgSum.data?.chats?.private === 3 && tgSum.data?.chats?.supergroup === 1 && tgSum.data?.messages?.total === 10 && tgSum.data?.updates?.total === 5 && tgSum.data?.updates?.pending === 5, tgSum.text?.slice(0, 300));
+  const tgBots = await tool('telegram_list_bots', {});
+  check('telegram_list_bots returns bots with demo tokens + apiBasePath', tgBots.data?.length === 3 && tgBots.data[0].token.startsWith('7001001:') && tgBots.data[0].apiBasePath === '/api/telegram/bot/7001001:ACME-HELPDESK-9f2c1a7b', tgBots.text?.slice(0, 220));
+  const tgMe = await tool('telegram_get_me', { bot: 'acme_helpdesk_bot' });
+  check('telegram_get_me returns selected bot identity', tgMe.data?.botId === 7001001 && tgMe.data?.username === 'acme_helpdesk_bot' && tgMe.data?.firstName === 'Acme Helpdesk', tgMe.text?.slice(0, 160));
+  const tgNewBot = await tool('telegram_register_bot', { username: `smoke_${TS}_bot`, firstName: 'Smoke Test', description: 'Bot API test bot', actor: 'alex.chen@acme.com' });
+  check('telegram_register_bot creates bot + token', tgNewBot.isError === false && /^7001004:ACME-/.test(tgNewBot.data?.token || '') && tgNewBot.data?.ownerEmail === 'alex.chen@acme.com', tgNewBot.text?.slice(0, 220));
+  const tgDupBot = await tool('telegram_register_bot', { username: `SMOKE_${TS}_BOT`, firstName: 'Dup' });
+  check('duplicate Telegram bot username rejected (409)', tgDupBot.isError === true && /already exists/i.test(tgDupBot.text), tgDupBot.text);
+  const tgBadBot = await tool('telegram_register_bot', { username: 'notvalid', firstName: 'Bad' });
+  check('invalid Telegram bot username rejected', tgBadBot.isError === true && /end with "bot"|username/i.test(tgBadBot.text), tgBadBot.text);
+  const tgAlexChats = await tool('telegram_list_chats', { email: 'alex.chen@acme.com' });
+  check('telegram_list_chats returns Alex private bot chat with computed title + preview', tgAlexChats.data?.length === 1 && tgAlexChats.data[0].chatId === 700000101 && tgAlexChats.data[0].title === 'Acme Helpdesk Bot' && tgAlexChats.data[0].lastMessage?.text.includes('laptop'), tgAlexChats.text?.slice(0, 240));
+  const tgChat = await tool('telegram_get_chat', { chatId: 700000101, email: 'alex.chen@acme.com' });
+  check('telegram_get_chat returns members and chat metadata', tgChat.data?.chatId === 700000101 && tgChat.data?.type === 'private' && tgChat.data?.members?.length === 2 && tgChat.data?.members?.some((m) => m.type === 'bot' && m.username === 'acme_helpdesk_bot'), tgChat.text?.slice(0, 220));
+  const tgMsgs = await tool('telegram_list_messages', { chatId: 700000101, email: 'alex.chen@acme.com' });
+  check('telegram_list_messages returns seeded conversation with sender info', tgMsgs.data?.messages?.length === 3 && tgMsgs.data.messages[0].text === 'Hello' && tgMsgs.data.messages[2].text.includes('laptop') && tgMsgs.data.messages[2].fromType === 'user' && tgMsgs.data.messages[1].isBot === true, tgMsgs.text?.slice(0, 240));
+
+  const tgUpd = await tool('telegram_get_updates', { bot: 'acme_helpdesk_bot' });
+  check('telegram_get_updates returns pending helpdesk updates (seed)', tgUpd.data?.updates?.length === 3 && tgUpd.data.updates[0].message.text.includes('laptop') && tgUpd.data.updates[1].message.chatId === -700000201 && tgUpd.data.updates[2].message.text.includes('Payments API'), tgUpd.text?.slice(0, 260));
+  const tgOff = tgUpd.data.nextOffset;
+  const tgConfirmed = await tool('telegram_get_updates', { bot: 'acme_helpdesk_bot', offset: tgOff });
+  check('telegram_get_updates offset confirms previous updates', tgConfirmed.data?.updates?.length === 0 && tgConfirmed.data?.confirmedOffset === tgOff - 1, tgConfirmed.text?.slice(0, 160));
+
+  const tgHumanPost = await http('POST', '/api/telegram/chats/700000101/messages', { email: 'alex.chen@acme.com', text: `Can you help with a new monitor? ${TS}` }, { key: FULL_KEY });
+  check('REST user message creates Telegram message + queues bot update', tgHumanPost.status === 201 && tgHumanPost.json?.messageId === 4 && tgHumanPost.json?.notifiedBots?.includes('@acme_helpdesk_bot'), JSON.stringify(tgHumanPost.json).slice(0, 220));
+  const tgUpd2 = await tool('telegram_get_updates', { bot: 'acme_helpdesk_bot', offset: tgOff });
+  check('agent getUpdates receives human message', tgUpd2.data?.updates?.length === 1 && tgUpd2.data.updates[0].message.text.includes('new monitor') && tgUpd2.data.updates[0].message.messageId === 4, tgUpd2.text?.slice(0, 220));
+  await tool('telegram_get_updates', { bot: 'acme_helpdesk_bot', offset: tgUpd2.data.nextOffset });
+  const tgTyping = await tool('telegram_send_chat_action', { bot: 'acme_helpdesk_bot', chatId: 700000101, action: 'typing' });
+  const tgChatTyping = await tool('telegram_get_chat', { chatId: 700000101, email: 'alex.chen@acme.com' });
+  check('telegram_send_chat_action typing visible in getChat', tgTyping.data?.ok === true && tgChatTyping.data?.typing?.length === 1 && tgChatTyping.data.typing[0].username === 'acme_helpdesk_bot', tgChatTyping.text?.slice(0, 200));
+  const tgReply = await tool('telegram_send_message', { bot: 'acme_helpdesk_bot', chatId: 700000101, text: `Sure Alex — I opened ticket PRV-${TS}.`, replyToMessageId: 4 });
+  check('telegram_send_message bot reply with reply preview', tgReply.isError === false && tgReply.data?.messageId === 5 && tgReply.data?.fromType === 'bot' && tgReply.data?.fromBotId === 7001001 && tgReply.data?.replyTo?.messageId === 4, tgReply.text?.slice(0, 220));
+  const tgWrongSend = await tool('telegram_send_message', { bot: 'acme_hr_bot', chatId: 700000101, text: 'not a member' });
+  check('bot not in chat cannot send message (403)', tgWrongSend.isError === true && /not a member/i.test(tgWrongSend.text), tgWrongSend.text);
+  const tgWrongEdit = await tool('telegram_edit_message', { bot: 'acme_hr_bot', chatId: 700000101, messageId: 5, text: 'hack' });
+  check('another bot cannot edit message (403)', tgWrongEdit.isError === true && /own messages/i.test(tgWrongEdit.text), tgWrongEdit.text);
+  const tgEdit = await tool('telegram_edit_message', { bot: 'acme_helpdesk_bot', chatId: 700000101, messageId: 5, text: `Sure Alex — ticket PRV-${TS} is created.` });
+  check('telegram_edit_message updates bot message + editedAt', tgEdit.data?.text?.includes(`PRV-${TS}`) && Boolean(tgEdit.data?.editedAt), tgEdit.text?.slice(0, 180));
+  const tgDel = await tool('telegram_delete_message', { bot: 'acme_helpdesk_bot', chatId: 700000101, messageId: 5 });
+  const tgMsgsAfter = await tool('telegram_list_messages', { chatId: 700000101, email: 'alex.chen@acme.com' });
+  check('telegram_delete_message hides deleted bot message', tgDel.data?.deleted === true && tgMsgsAfter.data?.messages?.length === 4 && !tgMsgsAfter.data.messages.some((m) => m.messageId === 5), tgDel.text?.slice(0, 160));
+
+  const tgGroup = await tool('telegram_open_chat', { type: 'supergroup', title: `Smoke TG Group ${TS}`, email: 'alex.chen@acme.com', members: ['marcus.johnson@acme.com'], bots: ['acme_hr_bot'] });
+  check('telegram_open_chat creates supergroup with members + bot', tgGroup.isError === false && tgGroup.data?.chatId < 0 && tgGroup.data?.type === 'supergroup' && tgGroup.data?.members?.length === 3 && tgGroup.data?.bots?.[0]?.username === 'acme_hr_bot', tgGroup.text?.slice(0, 220));
+  const tgGroupMsg = await tool('telegram_open_chat', { email: 'alex.chen@acme.com', bot: 'acme_hr_bot' });
+  check('telegram_open_chat reuses/creates private bot chat', tgGroupMsg.data?.type === 'private' && tgGroupMsg.data?.chatId > 0, tgGroupMsg.text?.slice(0, 160));
+  const tgPrivMsg = await http('POST', `/api/telegram/chats/${tgGroup.data.chatId}/messages`, { email: 'alex.chen@acme.com', text: `Hello HR bot in group ${TS}` }, { key: FULL_KEY });
+  check('group user message notifies bot member', tgPrivMsg.status === 201 && tgPrivMsg.json?.notifiedBots?.includes('@acme_hr_bot'), JSON.stringify(tgPrivMsg.json).slice(0, 160));
+  const tgHrUpdates = await tool('telegram_get_updates', { bot: 'acme_hr_bot', offset: 0 });
+  check('HR bot getUpdates includes seeded PTO + new group message', tgHrUpdates.data?.updates?.some((u) => u.message.text.includes('PTO days')) && tgHrUpdates.data?.updates?.some((u) => u.message.text.includes('HR bot in group')), tgHrUpdates.text?.slice(0, 220));
+
+  // Bot API compatibility endpoint (no suite API key — token in URL authenticates like api.telegram.org)
+  const newBotToken = tgNewBot.data.token;
+  const newPriv = await tool('telegram_open_chat', { email: 'alex.chen@acme.com', bot: newBotToken });
+  const newChatId = newPriv.data.chatId;
+  await http('POST', `/api/telegram/chats/${newChatId}/messages`, { email: 'alex.chen@acme.com', text: `Bot API inbound ${TS}` }, { key: FULL_KEY });
+  const botGetMe = await fetch(`${BASE}/api/telegram/bot/${newBotToken}/getMe`);
+  const botGetMeJson = await botGetMe.json();
+  check('Bot API getMe works with token URL (no suite key)', botGetMe.status === 200 && botGetMeJson.ok === true && botGetMeJson.result.is_bot === true && botGetMeJson.result.id === 7001004, JSON.stringify(botGetMeJson));
+  const botBadToken = await fetch(`${BASE}/api/telegram/bot/7001004:WRONG-TOKEN/getMe`);
+  const botBadJson = await botBadToken.json();
+  check('Bot API bad token → 401 ok:false', botBadToken.status === 401 && botBadJson.ok === false && botBadJson.error_code === 401, JSON.stringify(botBadJson));
+  const botUpdates = await fetch(`${BASE}/api/telegram/bot/${newBotToken}/getUpdates`).then((r) => r.json());
+  check('Bot API getUpdates returns Telegram Update with snake_case message', botUpdates.ok === true && Array.isArray(botUpdates.result) && botUpdates.result.length === 1 && botUpdates.result[0].update_id > 0 && botUpdates.result[0].message.message_id === 1 && botUpdates.result[0].message.chat.id === newChatId && botUpdates.result[0].message.from.is_bot === false && botUpdates.result[0].message.text.includes('Bot API inbound'), JSON.stringify(botUpdates).slice(0, 260));
+  const nextOffsetBot = botUpdates.result[0].update_id + 1;
+  const botUpdatesEmpty = await fetch(`${BASE}/api/telegram/bot/${newBotToken}/getUpdates?offset=${nextOffsetBot}`).then((r) => r.json());
+  check('Bot API getUpdates offset confirms update', botUpdatesEmpty.ok === true && botUpdatesEmpty.result.length === 0, JSON.stringify(botUpdatesEmpty));
+  const botSentRes = await fetch(`${BASE}/api/telegram/bot/${newBotToken}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: newChatId, text: `Bot API reply ${TS}`, reply_to_message_id: 1 }) });
+  const botSent = await botSentRes.json();
+  check('Bot API sendMessage returns snake_case Message with reply', botSentRes.status === 200 && botSent.ok === true && botSent.result.message_id === 2 && botSent.result.from.is_bot === true && botSent.result.from.username === `smoke_${TS}_bot` && botSent.result.reply_to_message?.message_id === 1 && botSent.result.chat.id === newChatId, JSON.stringify(botSent).slice(0, 260));
+  const botEdited = await fetch(`${BASE}/api/telegram/bot/${newBotToken}/editMessageText`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: newChatId, message_id: 2, text: `Bot API reply edited ${TS}` }) }).then((r) => r.json());
+  check('Bot API editMessageText works', botEdited.ok === true && botEdited.result.text.includes('edited') && typeof botEdited.result.edit_date === 'number', JSON.stringify(botEdited).slice(0, 200));
+  const botAction = await fetch(`${BASE}/api/telegram/bot/${newBotToken}/sendChatAction`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ chat_id: String(newChatId), action: 'typing' }).toString() }).then((r) => r.json());
+  check('Bot API accepts urlencoded sendChatAction', botAction.ok === true && botAction.result === true, JSON.stringify(botAction));
+  const botChat = await fetch(`${BASE}/api/telegram/bot/${newBotToken}/getChat?chat_id=${newChatId}`).then((r) => r.json());
+  check('Bot API getChat returns private chat shape', botChat.ok === true && botChat.result.id === newChatId && botChat.result.type === 'private' && botChat.result.first_name === 'Alex', JSON.stringify(botChat));
+  const botDeleted = await fetch(`${BASE}/api/telegram/bot/${newBotToken}/deleteMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: newChatId, message_id: 2 }) }).then((r) => r.json());
+  check('Bot API deleteMessage returns true', botDeleted.ok === true && botDeleted.result === true, JSON.stringify(botDeleted));
+  const botHistory = await tool('telegram_list_messages', { chatId: newChatId, email: 'alex.chen@acme.com' });
+  check('Bot API messages visible in UI history; deleted message hidden', botHistory.data?.messages?.length === 1 && botHistory.data.messages[0].text.includes('Bot API inbound'), botHistory.text?.slice(0, 200));
+  const tgSearch = await tool('telegram_search_messages', { q: `Bot API inbound ${TS}`, email: 'alex.chen@acme.com' });
+  check('telegram_search_messages finds message', tgSearch.data?.total >= 1 && tgSearch.data.messages.some((m) => m.chatId === newChatId), tgSearch.text?.slice(0, 180));
 
   // ── Confluence-style docs ───────────────────────────────────
   console.log('\nConfluence-style docs');
@@ -619,11 +762,111 @@ async function main() {
   const updComp = await tool('competency_update_competency', { competency: CCODE, status: 'archived', targetLevel: 4 });
   check('update competency target level and archive', updComp.data?.status === 'archived' && updComp.data?.targetLevel === 4, updComp.text?.slice(0, 200));
 
+
+  // ── IT device registry & provisioning ───────────────────────
+  console.log('\nIT device registry & provisioning');
+  const dSum = await tool('devices_summary', {});
+  check('devices_summary: inventory, ticket pipeline and quota rules', dSum.data?.assets?.total === 63 && dSum.data?.assets?.assigned === 44 && dSum.data?.assets?.reserved === 1 && dSum.data?.assets?.inStock === 14 && dSum.data?.assets?.maintenance === 3 && dSum.data?.assets?.retired === 1 && dSum.data?.tickets?.total === 22 && dSum.data?.tickets?.active === 5 && dSum.data?.tickets?.byStatus?.closed === 16 && dSum.data?.tickets?.byStatus?.cancelled === 1 && dSum.data?.employees?.withDevices === 16 && dSum.data?.quotaRules?.length === 4, dSum.text?.slice(0, 300));
+  const dMonStock = await tool('devices_list_assets', { deviceType: 'Monitor', status: 'in_stock' });
+  check('devices_list_assets accepts friendly device type + filters status', dMonStock.data?.length === 6 && dMonStock.data.every((a) => a.deviceType === 'monitor' && a.status === 'in_stock' && a.deviceTypeLabel === 'Monitor'), `got ${dMonStock.data?.length}`);
+  const dPc = await tool('devices_get_asset', { asset: 'ACME-PC-0002' });
+  check('devices_get_asset returns holder + provisioning ticket history', dPc.data?.holderEmail === 'priya.sharma@acme.com' && dPc.data?.holderName === 'Priya Sharma' && dPc.data?.status === 'assigned' && dPc.data?.ticketHistory?.length === 1 && dPc.data.ticketHistory[0].ticketStatus === 'closed', dPc.text?.slice(0, 220));
+  const priyaDev = await tool('devices_employee_profile', { email: 'priya.sharma@acme.com' });
+  const pMonRow = priyaDev.data?.quota?.devices?.find((d) => d.deviceType === 'monitor');
+  check('Priya profile: ThinClient bonus grants 3 monitors (3/3 held)', priyaDev.data?.quota?.monitorLimit === 3 && priyaDev.data?.quota?.thinClientBonus === 1 && pMonRow?.assigned === 3 && pMonRow?.limit === 3 && priyaDev.data?.devices?.length === 6 && priyaDev.data?.tickets?.length === 1, priyaDev.text?.slice(0, 240));
+  const ethanDev = await tool('devices_employee_profile', { email: 'ethan.wright@acme.com' });
+  const ethLap = ethanDev.data?.quota?.devices?.find((d) => d.deviceType === 'laptop');
+  check('Ethan profile reflects pending ticket request in quota (no devices held yet)', ethanDev.data?.quota?.totalHeld === 0 && ethanDev.data?.quota?.totalPending === 2 && ethLap?.pending === 1 && ethanDev.data?.tickets?.[0]?.status === 'created', ethanDev.text?.slice(0, 220));
+
+  // Inventory management
+  const regMon = await tool('devices_register_asset', { deviceType: 'monitor', brand: 'Dell', model: 'P2425H', serialNumber: `SN-SMOKE-${TS}`, location: 'Smoke store' });
+  check('devices_register_asset auto-generates asset code and starts in stock', regMon.isError === false && regMon.data?.assetCode === 'ACME-MN-0030' && regMon.data?.status === 'in_stock' && regMon.data?.deviceTypeLabel === 'Monitor', regMon.text?.slice(0, 220));
+  const dupSerial = await tool('devices_register_asset', { deviceType: 'monitor', serialNumber: `sn-smoke-${TS}` });
+  check('duplicate serial number rejected', dupSerial.isError === true, dupSerial.text);
+  const badType = await tool('devices_register_asset', { deviceType: 'printer', serialNumber: `SN-BAD-${TS}` });
+  check('invalid device type rejected', badType.isError === true && /device type/i.test(badType.text), badType.text);
+  const updAsset = await tool('devices_update_asset', { asset: regMon.data.assetCode, location: 'Main store', notes: 'Ready to issue', status: 'maintenance' });
+  check('devices_update_asset updates fields and status while in stock/maintenance', updAsset.data?.location === 'Main store' && updAsset.data?.notes === 'Ready to issue' && updAsset.data?.status === 'maintenance', updAsset.text?.slice(0, 200));
+  const retAsset = await tool('devices_retire_asset', { asset: regMon.data.assetCode, note: 'Smoke retire', actor: 'david.okafor@acme.com' });
+  check('devices_retire_asset retires asset', retAsset.data?.status === 'retired' && Boolean(retAsset.data?.retiredAt), retAsset.text?.slice(0, 160));
+  const delAsset = await tool('devices_delete_asset', { asset: regMon.data.assetCode });
+  check('device asset without ticket history can be deleted', delAsset.data?.deleted === true, delAsset.text);
+  const delHistory = await tool('devices_delete_asset', { asset: 'ACME-LT-0001' });
+  check('assigned asset with ticket history cannot be deleted (409)', delHistory.isError === true && /held or assigned|ticket record/i.test(delHistory.text), delHistory.text);
+  const lucasReserved = await tool('devices_list_assets', { holder: 'lucas.meyer@acme.com', status: 'reserved' });
+  const lucasResCode = lucasReserved.data?.[0]?.assetCode;
+  check('Lucas has one reserved monitor awaiting handover', lucasReserved.data?.length === 1 && lucasReserved.data[0].deviceType === 'monitor', JSON.stringify(lucasReserved.data));
+  const retireReserved = await tool('devices_retire_asset', { asset: lucasResCode });
+  check('reserved asset cannot be retired or status-changed manually', retireReserved.isError === true && /reserved/i.test(retireReserved.text), retireReserved.text);
+  const updReserved = await tool('devices_update_asset', { asset: lucasResCode, status: 'maintenance' });
+  check('reserved asset status update rejected (409)', updReserved.isError === true && /provisioning ticket/i.test(updReserved.text), updReserved.text);
+
+  // Quota failure: Marcus already holds 2 monitors and no ThinClient → 3rd monitor rejected
+  const tQuota = await tool('devices_create_ticket', { employeeEmail: 'marcus.johnson@acme.com', items: [{ deviceType: 'monitor', quantity: 1 }], reason: 'Third monitor request', actor: 'marcus.johnson@acme.com' });
+  check('devices_create_ticket creates PRV ticket and sends email', /^PRV-\d{4}-\d{4}$/.test(tQuota.data?.ticketNo || '') && tQuota.data?.status === 'created' && tQuota.data?.notifications?.length === 1, tQuota.text?.slice(0, 220));
+  const tQuotaCheck = await tool('devices_check_ticket', { ticket: tQuota.data.id, actor: 'david.okafor@acme.com' });
+  check('check rejects 3rd monitor without ThinClient (quota) and explains bonus', tQuotaCheck.isError === true && /Monitor quota exceeded/.test(tQuotaCheck.text) && /ThinClient adds \+1/.test(tQuotaCheck.text), tQuotaCheck.text);
+  const tQuotaAfter = await tool('devices_get_ticket', { ticket: tQuota.data.ticketNo });
+  check('failed check keeps ticket created, records check_failed event', tQuotaAfter.data?.status === 'created' && tQuotaAfter.data?.events?.some((e) => e.action === 'check_failed'), tQuotaAfter.text?.slice(0, 220));
+  const tQuotaCancel = await tool('devices_cancel_ticket', { ticket: tQuota.data.id, actor: 'marcus.johnson@acme.com', reason: 'Not needed' });
+  check('cancelling a created ticket works and sends cancellation email', tQuotaCancel.data?.status === 'cancelled' && tQuotaCancel.data?.cancelReason === 'Not needed' && tQuotaCancel.data?.notifications?.length === 2, tQuotaCancel.text?.slice(0, 220));
+
+  // Stock failure: only 1 ThinClient in stock, held by Yuki's approved ticket
+  const tStock = await tool('devices_create_ticket', { employeeEmail: 'marcus.johnson@acme.com', items: [{ deviceType: 'thinclient', quantity: 1 }], reason: 'Thin client test', actor: 'marcus.johnson@acme.com' });
+  const tStockCheck = await tool('devices_check_ticket', { ticket: tStock.data.id });
+  check('check rejects ThinClient when stock held by another checked/approved ticket', tStockCheck.isError === true && /Insufficient stock for ThinClient/.test(tStockCheck.text) && /held by other pending tickets/.test(tStockCheck.text), tStockCheck.text);
+  await tool('devices_cancel_ticket', { ticket: tStock.data.id, reason: 'Stock test done' });
+
+  // Full workflow for James (no devices): laptop + monitor
+  const tJames = await tool('devices_create_ticket', { employeeEmail: 'james.wilson@acme.com', items: [{ deviceType: 'laptop', quantity: 1 }, { deviceType: 'monitor', quantity: 1 }], reason: 'Smoke sales workstation', actor: 'james.wilson@acme.com' });
+  const jTicketNo = tJames.data.ticketNo;
+  const earlyApprove = await tool('devices_approve_ticket', { ticket: tJames.data.id });
+  check('approve before check rejected (409)', earlyApprove.isError === true, earlyApprove.text);
+  const jCheck = await tool('devices_check_ticket', { ticket: tJames.data.id, actor: 'david.okafor@acme.com' });
+  check('check passes: stock and quota checks recorded', jCheck.data?.status === 'checked' && jCheck.data?.checkResult?.ok === true && jCheck.data?.checkResult?.stock?.length === 2 && jCheck.data?.checkResult?.quota?.length === 2, jCheck.text?.slice(0, 260));
+  const jApprove = await tool('devices_approve_ticket', { ticket: tJames.data.id, note: 'Approved for sales', actor: 'david.okafor@acme.com' });
+  check('approve moves ticket checked → approved with note', jApprove.data?.status === 'approved' && jApprove.data?.approvalNote === 'Approved for sales' && jApprove.data?.approvedByName === 'David Okafor');
+  const jAssign = await tool('devices_assign_assets', { ticket: tJames.data.id, actor: 'david.okafor@acme.com' });
+  const jCodes = (jAssign.data?.assignedAssets || []).map((a) => a.assetCode);
+  check('assign binds asset codes to James account (reserved)', jAssign.data?.status === 'assigned' && jAssign.data?.assignedAssets?.length === 2 && jAssign.data.assignedAssets.every((a) => a.active && a.assetStatus === 'reserved') && jAssign.data.assignedAssets.some((a) => a.deviceType === 'laptop') && jAssign.data.assignedAssets.some((a) => a.deviceType === 'monitor'), jAssign.text?.slice(0, 240));
+  const jProvision = await tool('devices_provision_ticket', { ticket: tJames.data.id, actor: 'david.okafor@acme.com' });
+  check('provision hands over devices (assets assigned, ticket provisioned)', jProvision.data?.status === 'provisioned' && jProvision.data?.assignedAssets?.every((a) => a.assetStatus === 'assigned'), jProvision.text?.slice(0, 200));
+  const jClose = await tool('devices_close_ticket', { ticket: jTicketNo, note: 'Handed over at IT desk', actor: 'david.okafor@acme.com' });
+  check('close completes ticket with 6 email notifications', jClose.data?.status === 'closed' && jClose.data?.notifications?.length === 6 && jClose.data?.events?.filter((e) => e.action === 'email_sent').length === 6, jClose.text?.slice(0, 240));
+  const jMail = await tool('mail_list_messages', { mailbox: 'james.wilson@acme.com', folder: 'inbox', q: jTicketNo, limit: 20 });
+  check('all 6 workflow emails delivered to employee mailbox', jMail.data?.messages?.length === 6 && jMail.data.messages.every((m) => (m.from?.email || m.fromEmail) === 'david.okafor@acme.com' && m.subject.includes(jTicketNo)), `got ${jMail.data?.messages?.length}`);
+  const jAsset = await tool('devices_get_asset', { asset: jCodes.find((c) => c.startsWith('ACME-LT-')) });
+  check('assigned asset shows James as holder and closed ticket history', jAsset.data?.holderEmail === 'james.wilson@acme.com' && jAsset.data?.status === 'assigned' && Boolean(jAsset.data?.provisionedAt) && jAsset.data?.ticketHistory?.[0]?.ticketNo === jTicketNo && jAsset.data.ticketHistory[0].ticketStatus === 'closed', jAsset.text?.slice(0, 240));
+  const jProfile = await tool('devices_employee_profile', { email: 'james.wilson@acme.com' });
+  check('James profile after provisioning: laptop 1/1, monitor 1/2, no ThinClient', jProfile.data?.quota?.totalHeld === 2 && jProfile.data?.quota?.monitorLimit === 2 && jProfile.data?.devices?.length === 2 && jProfile.data?.quota?.devices?.find((d) => d.deviceType === 'monitor')?.assigned === 1 && jProfile.data?.tickets?.length === 1, jProfile.text?.slice(0, 220));
+  const cancelClosed = await tool('devices_cancel_ticket', { ticket: tJames.data.id });
+  check('closed ticket cannot be cancelled', cancelClosed.isError === true, cancelClosed.text);
+
+  // ThinClient + 1 bonus monitor via Yuki's seeded approved ticket
+  const yApproved = await tool('devices_list_tickets', { employee: 'yuki.tanaka@acme.com', status: 'approved' });
+  const yTicketId = yApproved.data?.[0]?.id;
+  check('Yuki has seeded approved ticket (ThinClient + monitor)', yApproved.data?.length === 1 && yApproved.data[0].items?.length === 2, JSON.stringify(yApproved.data?.map((t) => t.ticketNo)));
+  const yAssign = await tool('devices_assign_assets', { ticket: yTicketId, actor: 'david.okafor@acme.com' });
+  check('assign Yuki ThinClient + monitor', yAssign.data?.status === 'assigned' && yAssign.data?.assignedAssets?.length === 2 && yAssign.data.assignedAssets.some((a) => a.deviceType === 'thinclient') && yAssign.data.assignedAssets.some((a) => a.deviceType === 'monitor'), yAssign.text?.slice(0, 200));
+  const yProf = await tool('devices_employee_profile', { email: 'yuki.tanaka@acme.com' });
+  check('ThinClient bonus active: Yuki monitor limit 3 (1 assigned + 1 reserved = 2 held)', yProf.data?.quota?.monitorLimit === 3 && yProf.data?.quota?.thinClientBonus === 1 && yProf.data?.quota?.devices?.find((d) => d.deviceType === 'monitor')?.reserved === 1 && yProf.data?.quota?.devices?.find((d) => d.deviceType === 'thinclient')?.reserved === 1, yProf.text?.slice(0, 240));
+  const tYukiMon = await tool('devices_create_ticket', { employeeEmail: 'yuki.tanaka@acme.com', items: [{ deviceType: 'monitor', quantity: 1 }], reason: 'Third monitor via ThinClient bonus', actor: 'yuki.tanaka@acme.com' });
+  const tYukiCheck = await tool('devices_check_ticket', { ticket: tYukiMon.data.id, actor: 'david.okafor@acme.com' });
+  check('check allows 3rd monitor with ThinClient bonus (projected 3/3)', tYukiCheck.data?.status === 'checked' && tYukiCheck.data?.checkResult?.quota?.[0]?.projected === 3 && tYukiCheck.data?.checkResult?.quota?.[0]?.limit === 3, tYukiCheck.text?.slice(0, 220));
+  await tool('devices_approve_ticket', { ticket: tYukiMon.data.id, actor: 'david.okafor@acme.com' });
+  const yMonAssign = await tool('devices_assign_assets', { ticket: tYukiMon.data.id, actor: 'david.okafor@acme.com' });
+  const yMonCode = yMonAssign.data?.assignedAssets?.find((a) => a.active)?.assetCode;
+  check('assign reserves the 3rd monitor asset', yMonAssign.data?.status === 'assigned' && yMonAssign.data?.assignedAssets?.length === 1 && /^ACME-MN-/.test(yMonCode || ''), yMonAssign.text?.slice(0, 200));
+  const yMonCancel = await tool('devices_cancel_ticket', { ticket: tYukiMon.data.id, actor: 'yuki.tanaka@acme.com', reason: 'Changed desk layout' });
+  check('cancel after assign releases reserved asset and sends 5 emails', yMonCancel.data?.status === 'cancelled' && yMonCancel.data?.assignedAssets?.every((a) => a.releasedAt) && yMonCancel.data?.notifications?.length === 5, yMonCancel.text?.slice(0, 240));
+  const released = await tool('devices_get_asset', { asset: yMonCode });
+  check('released asset back in stock, unbound from employee, history keeps release time', released.data?.status === 'in_stock' && released.data?.holderEmail === null && released.data?.assignedAt === null && Boolean(released.data?.ticketHistory?.[0]?.releasedAt), released.text?.slice(0, 220));
+
   // ── REST API ────────────────────────────────────────────────
   console.log('\nREST API');
   const restEndpoints = [
     ['/api/users', (j) => Array.isArray(j) && j.length >= 15],
-    ['/api/dashboard?email=alex.chen@acme.com', (j) => j?.mail && j?.calendar && j?.jira && j?.itsm && j?.crm && j?.training && j?.rooms && j?.competency],
+    ['/api/dashboard?email=alex.chen@acme.com', (j) => j?.mail && j?.calendar && j?.jira && j?.itsm && j?.crm && j?.training && j?.rooms && j?.competency && j?.devices],
     ['/api/mail/folders?mailbox=alex.chen@acme.com', (j) => Array.isArray(j) && j.length === 6],
     ['/api/mail/messages?mailbox=alex.chen@acme.com&folder=inbox', (j) => Array.isArray(j?.messages)],
     ['/api/jira/projects', (j) => Array.isArray(j) && j.length === 4],
@@ -655,6 +898,17 @@ async function main() {
     ['/api/competency/summary', (j) => j?.competencies?.total === 14 && j?.assessments?.finalized >= 6],
     ['/api/competency/competencies', (j) => Array.isArray(j) && j.length === 14],
     ['/api/competency/assessments', (j) => Array.isArray(j) && j.length >= 11],
+    ['/api/chat/updates?channel=general&email=alex.chen@acme.com&afterId=0&limit=1', (j) => Array.isArray(j?.messages) && typeof j?.cursor === 'number'],
+    ['/api/chat/unread?email=alex.chen@acme.com', (j) => typeof j?.totalUnread === 'number' && Array.isArray(j?.channels)],
+    ['/api/telegram/summary', (j) => j?.bots?.active >= 3 && j?.chats?.total >= 4 && Array.isArray(j?.recentChats)],
+    ['/api/telegram/bots', (j) => Array.isArray(j) && j.length >= 4 && j.every((b) => typeof b.token === 'string')],
+    ['/api/telegram/chats?email=alex.chen@acme.com', (j) => Array.isArray(j) && j.length >= 1],
+    ['/api/telegram/chats/700000101/messages?email=alex.chen@acme.com', (j) => Array.isArray(j?.messages) && j.messages.length >= 3],
+    ['/api/devices/summary', (j) => j?.assets?.total >= 60 && j?.tickets?.total >= 22 && j?.quotaRules?.length === 4],
+    ['/api/devices/assets', (j) => Array.isArray(j) && j.length >= 60],
+    ['/api/devices/assets/ACME-LT-0001', (j) => j?.assetCode === 'ACME-LT-0001' && j?.holderEmail === 'alex.chen@acme.com' && Array.isArray(j?.ticketHistory)],
+    ['/api/devices/tickets', (j) => Array.isArray(j) && j.length >= 22],
+    ['/api/devices/employees/priya.sharma@acme.com/profile', (j) => j?.employee?.email === 'priya.sharma@acme.com' && j?.quota?.monitorLimit === 3],
   ];
   for (const [p, validate] of restEndpoints) {
     const res = await http('GET', p);
@@ -667,7 +921,7 @@ async function main() {
 
   // ── UI routes ───────────────────────────────────────────────
   console.log('\nUI routes');
-  const routes = ['/', '/mail', '/jira', '/sharepoint', '/calendar', '/rooms', '/slack', '/confluence', '/servicenow', '/workday', '/training', '/competency', '/salesforce', '/identity', '/mcp', '/api-keys'];
+  const routes = ['/', '/mail', '/jira', '/sharepoint', '/calendar', '/rooms', '/slack', '/telegram', '/confluence', '/servicenow', '/workday', '/devices', '/training', '/competency', '/salesforce', '/identity', '/mcp', '/api-keys'];
   for (const r of routes) {
     const res = await fetch(`${BASE}${r}`);
     const html = await res.text();
@@ -758,7 +1012,7 @@ async function main() {
         clearTimeout(timer);
         const byId = Object.fromEntries(responses.map((r) => [r.id, r]));
         check('stdio bridge: initialize', byId[1]?.result?.serverInfo?.name === 'acme-enterprise-mock');
-        check('stdio bridge: tools/list', byId[2]?.result?.tools?.length >= 160);
+        check('stdio bridge: tools/list', byId[2]?.result?.tools?.length >= 204);
         child.kill();
         resolve();
       }

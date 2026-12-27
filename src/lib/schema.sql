@@ -2,6 +2,8 @@
 -- Safe to re-run: drops and recreates all tables.
 
 DROP TABLE IF EXISTS
+  tg_chat_actions, tg_updates, tg_messages, tg_chat_members, tg_chats, tg_bots,
+  dev_ticket_events, dev_ticket_assets, dev_ticket_items, dev_tickets, dev_assets,
   cp_assessment_items, cp_assessments, cp_competencies,
   rm_bookings, rm_rooms,
   trn_exam_results, trn_enrollments, trn_classes, trn_exams, trn_courses, trn_trainers,
@@ -10,7 +12,7 @@ DROP TABLE IF EXISTS
   hr_time_off,
   itsm_comments, itsm_tickets, itsm_groups,
   doc_comments, doc_page_versions, doc_pages, doc_spaces,
-  chat_messages, chat_members, chat_channels,
+  chat_reads, chat_messages, chat_members, chat_channels,
   cal_chat, cal_attendees, cal_events,
   sp_shares, sp_versions, sp_items, sp_sites,
   jira_history, jira_comments, jira_issues, jira_sprints, jira_projects,
@@ -257,9 +259,21 @@ CREATE TABLE chat_messages (
   body        TEXT NOT NULL,
   parent_id   INT REFERENCES chat_messages(id) ON DELETE CASCADE,
   reactions   JSONB NOT NULL DEFAULT '{}',
+  client_msg_id TEXT,
+  edited_at   TIMESTAMPTZ,
+  deleted_at  TIMESTAMPTZ,
+  deleted_by  TEXT,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX chat_messages_channel_idx ON chat_messages (channel_id, created_at);
+
+CREATE TABLE chat_reads (
+  channel_id INT NOT NULL REFERENCES chat_channels(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  last_read_message_id INT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (channel_id, email)
+);
 
 -- ───────────────────────────── Confluence-style docs ─────────────────────────────
 CREATE TABLE doc_spaces (
@@ -641,3 +655,159 @@ CREATE TABLE idn_events (
   ip          TEXT,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- ───────────────────────────── Device registry & provisioning ─────────────────────────────
+CREATE TABLE dev_assets (
+  id             SERIAL PRIMARY KEY,
+  asset_code     TEXT UNIQUE NOT NULL,       -- e.g. ACME-PC-0001, ACME-LT-0001, ACME-MN-0001, ACME-TC-0001
+  device_type    TEXT NOT NULL,              -- case_pc | laptop | monitor | thinclient
+  brand          TEXT NOT NULL DEFAULT '',
+  model          TEXT NOT NULL DEFAULT '',
+  serial_number  TEXT UNIQUE NOT NULL,
+  status         TEXT NOT NULL DEFAULT 'in_stock', -- in_stock | reserved | assigned | maintenance | retired
+  holder_email   TEXT,                       -- employee account holding or awaiting the device
+  location       TEXT NOT NULL DEFAULT '',
+  purchase_date  DATE,
+  warranty_until DATE,
+  notes          TEXT NOT NULL DEFAULT '',
+  assigned_at    TIMESTAMPTZ,                -- when the asset code was assigned to the employee account
+  provisioned_at TIMESTAMPTZ,                -- when the device was handed over to the employee
+  retired_at     TIMESTAMPTZ,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX dev_assets_holder_idx ON dev_assets (holder_email, status);
+CREATE INDEX dev_assets_type_status_idx ON dev_assets (device_type, status);
+
+CREATE TABLE dev_tickets (
+  id               SERIAL PRIMARY KEY,
+  ticket_no        TEXT UNIQUE NOT NULL,      -- PRV-YYYY-NNNN
+  employee_email   TEXT NOT NULL,
+  requested_by     TEXT NOT NULL,
+  reason           TEXT NOT NULL DEFAULT '',
+  status           TEXT NOT NULL DEFAULT 'created', -- created | checked | approved | assigned | provisioned | closed | cancelled
+  check_result     JSONB,
+  checked_by       TEXT,
+  checked_at       TIMESTAMPTZ,
+  approved_by      TEXT,
+  approved_at      TIMESTAMPTZ,
+  approval_note    TEXT NOT NULL DEFAULT '',
+  assigned_by      TEXT,
+  assigned_at      TIMESTAMPTZ,
+  provisioned_by   TEXT,
+  provisioned_at   TIMESTAMPTZ,
+  closed_by        TEXT,
+  closed_at        TIMESTAMPTZ,
+  cancelled_by     TEXT,
+  cancelled_at     TIMESTAMPTZ,
+  cancel_reason    TEXT NOT NULL DEFAULT '',
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX dev_tickets_employee_idx ON dev_tickets (employee_email, status);
+
+CREATE TABLE dev_ticket_items (
+  id           SERIAL PRIMARY KEY,
+  ticket_id    INT NOT NULL REFERENCES dev_tickets(id) ON DELETE CASCADE,
+  device_type  TEXT NOT NULL,
+  quantity     INT NOT NULL DEFAULT 1,
+  note         TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE dev_ticket_assets (
+  id           SERIAL PRIMARY KEY,
+  ticket_id    INT NOT NULL REFERENCES dev_tickets(id) ON DELETE CASCADE,
+  asset_id     INT NOT NULL REFERENCES dev_assets(id),
+  device_type  TEXT NOT NULL,
+  assigned_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  released_at  TIMESTAMPTZ,
+  UNIQUE (ticket_id, asset_id)
+);
+
+CREATE TABLE dev_ticket_events (
+  id           SERIAL PRIMARY KEY,
+  ticket_id    INT NOT NULL REFERENCES dev_tickets(id) ON DELETE CASCADE,
+  action       TEXT NOT NULL, -- created | check_failed | checked | approved | assigned | provisioned | closed | cancelled | email_sent
+  actor_email  TEXT,
+  note         TEXT NOT NULL DEFAULT '',
+  details      JSONB,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX dev_ticket_events_ticket_idx ON dev_ticket_events (ticket_id, created_at);
+
+-- ───────────────────────────── Telegram mock (bots, chats, updates) ─────────────────────────────
+CREATE TABLE tg_bots (
+  id                        SERIAL PRIMARY KEY,
+  bot_id                    BIGINT UNIQUE NOT NULL,      -- Telegram-style numeric bot user id
+  username                  TEXT UNIQUE NOT NULL,        -- without @, e.g. acme_helpdesk_bot
+  first_name                TEXT NOT NULL,
+  last_name                 TEXT NOT NULL DEFAULT '',
+  token                     TEXT UNIQUE NOT NULL,        -- Bot API token: <bot_id>:<secret>
+  description               TEXT NOT NULL DEFAULT '',
+  owner_email               TEXT,
+  status                    TEXT NOT NULL DEFAULT 'active', -- active | disabled
+  webhook_url               TEXT,
+  last_confirmed_update_id  INT NOT NULL DEFAULT 0,      -- highest update_id confirmed via getUpdates offset
+  created_at                TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at                TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE tg_chats (
+  id          SERIAL PRIMARY KEY,
+  chat_id     BIGINT UNIQUE NOT NULL,                    -- Telegram chat id (positive private, negative group/supergroup/channel)
+  type        TEXT NOT NULL DEFAULT 'private',           -- private | group | supergroup | channel
+  title       TEXT NOT NULL DEFAULT '',
+  username    TEXT,
+  topic       TEXT NOT NULL DEFAULT '',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE tg_chat_members (
+  id          SERIAL PRIMARY KEY,
+  chat_id     INT NOT NULL REFERENCES tg_chats(id) ON DELETE CASCADE,
+  member_type TEXT NOT NULL,                             -- user | bot
+  user_email  TEXT,
+  bot_id      INT REFERENCES tg_bots(id) ON DELETE CASCADE,
+  role        TEXT NOT NULL DEFAULT 'member',            -- member | admin
+  joined_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX tg_chat_members_chat_idx ON tg_chat_members (chat_id);
+
+CREATE TABLE tg_messages (
+  id                  SERIAL PRIMARY KEY,
+  chat_id             INT NOT NULL REFERENCES tg_chats(id) ON DELETE CASCADE,
+  message_id          INT NOT NULL,                      -- sequential per chat
+  from_type           TEXT NOT NULL,                     -- user | bot
+  from_user_email     TEXT,
+  from_bot_id         INT REFERENCES tg_bots(id) ON DELETE SET NULL,
+  text                TEXT NOT NULL DEFAULT '',
+  parse_mode          TEXT NOT NULL DEFAULT '',
+  reply_to_message_id INT,
+  edited_at           TIMESTAMPTZ,
+  deleted_at          TIMESTAMPTZ,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (chat_id, message_id)
+);
+CREATE INDEX tg_messages_chat_idx ON tg_messages (chat_id, message_id);
+
+CREATE TABLE tg_updates (
+  update_id       SERIAL PRIMARY KEY,
+  bot_id          INT NOT NULL REFERENCES tg_bots(id) ON DELETE CASCADE,
+  chat_id         INT NOT NULL REFERENCES tg_chats(id) ON DELETE CASCADE,
+  message_row_id  INT NOT NULL REFERENCES tg_messages(id) ON DELETE CASCADE,
+  update_type     TEXT NOT NULL DEFAULT 'message',       -- message | edited_message | channel_post ...
+  payload         JSONB NOT NULL,                        -- Telegram Update payload without update_id (e.g. { "message": {...} })
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX tg_updates_bot_idx ON tg_updates (bot_id, update_id);
+
+CREATE TABLE tg_chat_actions (
+  id         SERIAL PRIMARY KEY,
+  chat_id    INT NOT NULL REFERENCES tg_chats(id) ON DELETE CASCADE,
+  bot_id     INT REFERENCES tg_bots(id) ON DELETE CASCADE,
+  user_email TEXT,
+  action     TEXT NOT NULL,                              -- typing | upload_photo | upload_document ...
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX tg_chat_actions_chat_idx ON tg_chat_actions (chat_id, created_at DESC);

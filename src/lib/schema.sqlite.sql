@@ -3,6 +3,17 @@
 -- Safe to re-run: drops and recreates all tables.
 
 PRAGMA foreign_keys = OFF;
+DROP TABLE IF EXISTS tg_chat_actions;
+DROP TABLE IF EXISTS tg_updates;
+DROP TABLE IF EXISTS tg_messages;
+DROP TABLE IF EXISTS tg_chat_members;
+DROP TABLE IF EXISTS tg_chats;
+DROP TABLE IF EXISTS tg_bots;
+DROP TABLE IF EXISTS dev_ticket_events;
+DROP TABLE IF EXISTS dev_ticket_assets;
+DROP TABLE IF EXISTS dev_ticket_items;
+DROP TABLE IF EXISTS dev_tickets;
+DROP TABLE IF EXISTS dev_assets;
 DROP TABLE IF EXISTS cp_assessment_items;
 DROP TABLE IF EXISTS cp_assessments;
 DROP TABLE IF EXISTS cp_competencies;
@@ -32,6 +43,7 @@ DROP TABLE IF EXISTS doc_comments;
 DROP TABLE IF EXISTS doc_page_versions;
 DROP TABLE IF EXISTS doc_pages;
 DROP TABLE IF EXISTS doc_spaces;
+DROP TABLE IF EXISTS chat_reads;
 DROP TABLE IF EXISTS chat_messages;
 DROP TABLE IF EXISTS chat_members;
 DROP TABLE IF EXISTS chat_channels;
@@ -292,9 +304,21 @@ CREATE TABLE chat_messages (
   body        TEXT NOT NULL,
   parent_id   INTEGER REFERENCES chat_messages(id) ON DELETE CASCADE,
   reactions   TEXT NOT NULL DEFAULT '{}',
+  client_msg_id TEXT,
+  edited_at   TEXT,
+  deleted_at  TEXT,
+  deleted_by  TEXT,
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX chat_messages_channel_idx ON chat_messages (channel_id, created_at);
+
+CREATE TABLE chat_reads (
+  channel_id INTEGER NOT NULL REFERENCES chat_channels(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  last_read_message_id INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY (channel_id, email)
+);
 
 -- ───────────────────────────── Confluence-style docs ─────────────────────────────
 CREATE TABLE doc_spaces (
@@ -676,5 +700,161 @@ CREATE TABLE idn_events (
   ip          TEXT,
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+
+-- ───────────────────────────── Device registry & provisioning ─────────────────────────────
+CREATE TABLE dev_assets (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  asset_code     TEXT UNIQUE NOT NULL,       -- e.g. ACME-PC-0001, ACME-LT-0001, ACME-MN-0001, ACME-TC-0001
+  device_type    TEXT NOT NULL,              -- case_pc | laptop | monitor | thinclient
+  brand          TEXT NOT NULL DEFAULT '',
+  model          TEXT NOT NULL DEFAULT '',
+  serial_number  TEXT UNIQUE NOT NULL,
+  status         TEXT NOT NULL DEFAULT 'in_stock', -- in_stock | reserved | assigned | maintenance | retired
+  holder_email   TEXT,                       -- employee account holding or awaiting the device
+  location       TEXT NOT NULL DEFAULT '',
+  purchase_date  TEXT,
+  warranty_until TEXT,
+  notes          TEXT NOT NULL DEFAULT '',
+  assigned_at    TEXT,                -- when the asset code was assigned to the employee account
+  provisioned_at TEXT,                -- when the device was handed over to the employee
+  retired_at     TEXT,
+  created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX dev_assets_holder_idx ON dev_assets (holder_email, status);
+CREATE INDEX dev_assets_type_status_idx ON dev_assets (device_type, status);
+
+CREATE TABLE dev_tickets (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  ticket_no        TEXT UNIQUE NOT NULL,      -- PRV-YYYY-NNNN
+  employee_email   TEXT NOT NULL,
+  requested_by     TEXT NOT NULL,
+  reason           TEXT NOT NULL DEFAULT '',
+  status           TEXT NOT NULL DEFAULT 'created', -- created | checked | approved | assigned | provisioned | closed | cancelled
+  check_result     TEXT,
+  checked_by       TEXT,
+  checked_at       TEXT,
+  approved_by      TEXT,
+  approved_at      TEXT,
+  approval_note    TEXT NOT NULL DEFAULT '',
+  assigned_by      TEXT,
+  assigned_at      TEXT,
+  provisioned_by   TEXT,
+  provisioned_at   TEXT,
+  closed_by        TEXT,
+  closed_at        TEXT,
+  cancelled_by     TEXT,
+  cancelled_at     TEXT,
+  cancel_reason    TEXT NOT NULL DEFAULT '',
+  created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX dev_tickets_employee_idx ON dev_tickets (employee_email, status);
+
+CREATE TABLE dev_ticket_items (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  ticket_id    INTEGER NOT NULL REFERENCES dev_tickets(id) ON DELETE CASCADE,
+  device_type  TEXT NOT NULL,
+  quantity     INTEGER NOT NULL DEFAULT 1,
+  note         TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE dev_ticket_assets (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  ticket_id    INTEGER NOT NULL REFERENCES dev_tickets(id) ON DELETE CASCADE,
+  asset_id     INTEGER NOT NULL REFERENCES dev_assets(id),
+  device_type  TEXT NOT NULL,
+  assigned_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  released_at  TEXT,
+  UNIQUE (ticket_id, asset_id)
+);
+
+CREATE TABLE dev_ticket_events (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  ticket_id    INTEGER NOT NULL REFERENCES dev_tickets(id) ON DELETE CASCADE,
+  action       TEXT NOT NULL, -- created | check_failed | checked | approved | assigned | provisioned | closed | cancelled | email_sent
+  actor_email  TEXT,
+  note         TEXT NOT NULL DEFAULT '',
+  details      TEXT,
+  created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX dev_ticket_events_ticket_idx ON dev_ticket_events (ticket_id, created_at);
+
+-- ───────────────────────────── Telegram mock (bots, chats, updates) ─────────────────────────────
+CREATE TABLE tg_bots (
+  id                        INTEGER PRIMARY KEY AUTOINCREMENT,
+  bot_id                    INTEGER UNIQUE NOT NULL,      -- Telegram-style numeric bot user id
+  username                  TEXT UNIQUE NOT NULL,        -- without @, e.g. acme_helpdesk_bot
+  first_name                TEXT NOT NULL,
+  last_name                 TEXT NOT NULL DEFAULT '',
+  token                     TEXT UNIQUE NOT NULL,        -- Bot API token: <bot_id>:<secret>
+  description               TEXT NOT NULL DEFAULT '',
+  owner_email               TEXT,
+  status                    TEXT NOT NULL DEFAULT 'active', -- active | disabled
+  webhook_url               TEXT,
+  last_confirmed_update_id  INTEGER NOT NULL DEFAULT 0,      -- highest update_id confirmed via getUpdates offset
+  created_at                TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at                TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE tg_chats (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id     INTEGER UNIQUE NOT NULL,                    -- Telegram chat id (positive private, negative group/supergroup/channel)
+  type        TEXT NOT NULL DEFAULT 'private',           -- private | group | supergroup | channel
+  title       TEXT NOT NULL DEFAULT '',
+  username    TEXT,
+  topic       TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE tg_chat_members (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id     INTEGER NOT NULL REFERENCES tg_chats(id) ON DELETE CASCADE,
+  member_type TEXT NOT NULL,                             -- user | bot
+  user_email  TEXT,
+  bot_id      INTEGER REFERENCES tg_bots(id) ON DELETE CASCADE,
+  role        TEXT NOT NULL DEFAULT 'member',            -- member | admin
+  joined_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX tg_chat_members_chat_idx ON tg_chat_members (chat_id);
+
+CREATE TABLE tg_messages (
+  id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id             INTEGER NOT NULL REFERENCES tg_chats(id) ON DELETE CASCADE,
+  message_id          INTEGER NOT NULL,                      -- sequential per chat
+  from_type           TEXT NOT NULL,                     -- user | bot
+  from_user_email     TEXT,
+  from_bot_id         INTEGER REFERENCES tg_bots(id) ON DELETE SET NULL,
+  text                TEXT NOT NULL DEFAULT '',
+  parse_mode          TEXT NOT NULL DEFAULT '',
+  reply_to_message_id INTEGER,
+  edited_at           TEXT,
+  deleted_at          TEXT,
+  created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE (chat_id, message_id)
+);
+CREATE INDEX tg_messages_chat_idx ON tg_messages (chat_id, message_id);
+
+CREATE TABLE tg_updates (
+  update_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  bot_id          INTEGER NOT NULL REFERENCES tg_bots(id) ON DELETE CASCADE,
+  chat_id         INTEGER NOT NULL REFERENCES tg_chats(id) ON DELETE CASCADE,
+  message_row_id  INTEGER NOT NULL REFERENCES tg_messages(id) ON DELETE CASCADE,
+  update_type     TEXT NOT NULL DEFAULT 'message',       -- message | edited_message | channel_post ...
+  payload         TEXT NOT NULL,                        -- Telegram Update payload without update_id (e.g. { "message": {...} })
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX tg_updates_bot_idx ON tg_updates (bot_id, update_id);
+
+CREATE TABLE tg_chat_actions (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id    INTEGER NOT NULL REFERENCES tg_chats(id) ON DELETE CASCADE,
+  bot_id     INTEGER REFERENCES tg_bots(id) ON DELETE CASCADE,
+  user_email TEXT,
+  action     TEXT NOT NULL,                              -- typing | upload_photo | upload_document ...
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX tg_chat_actions_chat_idx ON tg_chat_actions (chat_id, created_at DESC);
 
 PRAGMA foreign_keys = ON;

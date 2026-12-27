@@ -193,6 +193,7 @@ pre.code {
 .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13.5px; cursor: pointer; }
 .checkbox-row input { width: 15px; height: 15px; accent-color: var(--blue-600); }
 .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.toolbar > *, .page-actions > * { max-width: 100%; }
 .search-box { position: relative; }
 .search-box svg { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); width: 14px; height: 14px; color: var(--ink-400); }
 .search-box .input { padding-left: 30px; }
@@ -320,6 +321,7 @@ pre.code {
 .service-metric { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; font-size: 12.5px; color: var(--ink-500); }
 .service-metric b { font-size: 18px; color: var(--ink-900); font-weight: 700; }
 .dash-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; align-items: start; }
+.dash-grid > * { min-width: 0; }
 .dash-list { display: flex; flex-direction: column; }
 .dash-item { display: flex; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line-100); align-items: flex-start; }
 .dash-item:last-child { border-bottom: none; }
@@ -384,7 +386,7 @@ pre.code {
 .history-line { display: flex; gap: 8px; font-size: 12.5px; color: var(--ink-600); padding: 5px 0; align-items: baseline; flex-wrap: wrap; }
 .kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; font-size: 13px; }
 .kv dt { color: var(--ink-500); }
-.kv dd { margin: 0; color: var(--ink-800); min-width: 0; }
+.kv dd { margin: 0; color: var(--ink-800); min-width: 0; overflow-wrap: anywhere; }
 
 /* ───────────── SharePoint ───────────── */
 .sp-layout { display: grid; grid-template-columns: 230px 1fr; gap: 14px; align-items: start; }
@@ -474,6 +476,7 @@ pre.code {
 
 /* ───────────── MCP console ───────────── */
 .mcp-grid { display: grid; grid-template-columns: 280px 1fr; gap: 14px; align-items: start; }
+.mcp-grid > * { min-width: 0; }
 .mcp-group-btn { display: flex; align-items: center; justify-content: space-between; width: 100%; border: none; background: transparent; padding: 7px 9px; border-radius: 7px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-700); }
 .mcp-group-btn:hover { background: #eef2f6; }
 .mcp-group-btn.active { background: #dcebfa; color: var(--blue-700); }
@@ -487,13 +490,15 @@ pre.code {
 
 /* ───────────── Responsive ───────────── */
 @media (max-width: 1180px) {
-  .dash-grid { grid-template-columns: 1fr; }
+  .dash-grid { grid-template-columns: 1fr !important; }
   .cal-layout { grid-template-columns: 1fr; }
   .sp-layout { grid-template-columns: 200px 1fr; }
   .mail-layout { grid-template-columns: 170px minmax(240px, 330px) 1fr; }
   .mcp-grid { grid-template-columns: 220px 1fr; }
 }
 @media (max-width: 980px) {
+  .topbar { gap: 10px; }
+  .topbar-link span { display: none; }
   .menu-btn { display: inline-flex; }
   .sidebar { position: fixed; left: 0; top: 46px; bottom: 0; z-index: 60; transform: translateX(-100%); transition: transform .18s ease; box-shadow: var(--shadow-lg); }
   .sidebar.open { transform: none; }
@@ -514,10 +519,16 @@ pre.code {
   .user-switch select { max-width: 110px; }
 }
 @media (max-width: 640px) {
+  .topbar { gap: 8px; padding: 0 10px; }
   .brand-env { display: none; }
+  .topbar-brand-text { display: none; }
+  .topbar-link[href="/api-keys"], .topbar-divider { display: none; }
   .topbar-link span { display: none; }
+  .user-switch { gap: 6px; padding: 3px 5px 3px 3px; }
+  .user-switch select { max-width: 86px; }
+  .card-header { flex-wrap: wrap; }
   .cal-cell { min-height: 72px; }
-  .kv { grid-template-columns: 100px 1fr; }
+  .kv { grid-template-columns: 100px minmax(0, 1fr) !important; }
   .slack-layout { grid-template-columns: 1fr; height: auto; }
   .slack-side { display: none; }
 }

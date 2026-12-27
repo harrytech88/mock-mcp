@@ -311,7 +311,7 @@ export default function TrainingPage() {
                     <div className="strong" style={{ fontSize: 16 }}>{transcript.user.name}</div>
                     <div className="small muted">{transcript.user.jobTitle} · {transcript.user.department} · {transcript.user.email}</div>
                   </div>
-                  <div className="stat-tiles" style={{ gridTemplateColumns: 'repeat(3, minmax(110px, 1fr))', minWidth: 330 }}>
+                  <div className="stat-tiles" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
                     <div className="stat-tile"><div className="v">{transcript.summary.enrollments}</div><div className="l">Enrollments</div></div>
                     <div className="stat-tile"><div className="v" style={{ color: 'var(--green-600)' }}>{transcript.summary.completed}</div><div className="l">Completed</div></div>
                     <div className="stat-tile"><div className="v">{transcript.summary.certificates.length}</div><div className="l">Certificates</div></div>

@@ -3,7 +3,7 @@ name: Publish to PyPI
 # Publishes the `mock-mcp` Python package (bundled Next.js standalone server + CLI) to PyPI.
 #
 # Trigger options:
-#   • Push a tag like v1.2.0  → builds the wheel, tests it against SQLite (default) and PostgreSQL, then publishes to PyPI.
+#   • Push a tag like v1.4.0  → builds the wheel, tests it against SQLite (default) and PostgreSQL, then publishes to PyPI.
 #   • Run this workflow manually (workflow_dispatch) → builds + tests only (no publish).
 #
 # One-time PyPI setup (recommended: Trusted Publishing, no API token needed):
@@ -102,9 +102,13 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3050/)" = "200"
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3050/api/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"ping"}')" = "401"
           TOOLS=$(curl -s -X POST http://127.0.0.1:3050/api/mcp -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python -c "import sys,json; print(len(json.load(sys.stdin)['result']['tools']))")
-          echo "tools: $TOOLS"; test "$TOOLS" = "166"
+          echo "tools: $TOOLS"; test "$TOOLS" = "204"
           curl -s -X POST http://127.0.0.1:3050/api/mcp -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
             -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"workspace_digest","arguments":{}}}' | python -c "import sys,json; r=json.load(sys.stdin)['result']; assert not r['isError'] and 'summary' in r['structuredContent']; print('workspace_digest ok')"
+          curl -s -X POST http://127.0.0.1:3050/api/mcp -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+            -d '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"devices_summary","arguments":{}}}' | python -c "import sys,json; r=json.load(sys.stdin)['result']; assert not r['isError'] and r['structuredContent']['assets']['total'] >= 63 and len(r['structuredContent']['quotaRules']) == 4, r; print('devices_summary ok')"
+          curl -s http://127.0.0.1:3050/api/telegram/summary -H "Authorization: Bearer $KEY" | python -c "import sys,json; j=json.load(sys.stdin); assert j['bots']['total'] >= 3 and j['chats']['total'] >= 4 and j['messages']['total'] >= 10, j; print('telegram_summary ok', j['bots'])"
+          curl -s "http://127.0.0.1:3050/api/telegram/bot/7001001:ACME-HELPDESK-9f2c1a7b/getMe" | python -c "import sys,json; j=json.load(sys.stdin); assert j['ok'] and j['result']['is_bot'] and j['result']['username'] == 'acme_helpdesk_bot', j; print('telegram bot api getMe ok')"
           curl -s -X POST http://127.0.0.1:3050/api/mcp -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
             -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"jira_create_issue","arguments":{"project":"OPS","summary":"CI smoke issue","labels":["ci"]}}}' | python -c "import sys,json; r=json.load(sys.stdin)['result']; assert not r['isError'] and r['structuredContent']['key'].startswith('OPS-'), r; print('jira_create_issue ok:', r['structuredContent']['key'])"
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"ping"}' | $V stdio-bridge --url http://127.0.0.1:3050/api/mcp --api-key "$KEY" | grep -q '"result"'

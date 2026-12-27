@@ -15,9 +15,11 @@ const SYSTEM_CARDS = [
   { key: 'calendar', name: 'Calendar & Teams', desc: 'Events, invitations, RSVP, free/busy and Teams meeting links.', href: '/calendar', icon: 'calendar', color: '#6b4fd8', tag: 'Meetings' },
   { key: 'rooms', name: 'Room Booking', desc: 'Meeting rooms with max seats, 30-minute opening blocks and participant lists.', href: '/rooms', icon: 'door', color: '#0e7490', tag: 'Rooms' },
   { key: 'slack', name: 'Slack', desc: 'Channels, threads, direct messages and search.', href: '/slack', icon: 'chat', color: '#4a154b', tag: 'Chat' },
+  { key: 'telegram', name: 'Telegram', desc: 'Mock Telegram bots, chats, updates and Bot API endpoint for human ↔ agent conversations.', href: '/telegram', icon: 'send', color: '#229ed9', tag: 'Bots' },
   { key: 'docs', name: 'Confluence', desc: 'Spaces, Markdown pages, versions and comments.', href: '/confluence', icon: 'doc', color: '#1868db', tag: 'Docs' },
   { key: 'itsm', name: 'ServiceNow', desc: 'Incidents, requests and changes with SLA tracking.', href: '/servicenow', icon: 'headset', color: '#0b7a80', tag: 'ITSM' },
   { key: 'people', name: 'Workday', desc: 'Employee directory, org data and time-off approvals.', href: '/workday', icon: 'briefcase', color: '#d35400', tag: 'HR' },
+  { key: 'devices', name: 'IT Devices', desc: 'Device registry, per-employee quotas and provisioning tickets with email notifications.', href: '/devices', icon: 'monitor', color: '#1f6f8b', tag: 'Assets' },
   { key: 'training', name: 'Training', desc: 'Courses for freshers, OJT and employees · exams, classes, trainers and certificates.', href: '/training', icon: 'award', color: '#b45309', tag: 'LMS' },
   { key: 'competency', name: 'Competency', desc: 'Skill framework, self & manager assessments, calibration and development plans.', href: '/competency', icon: 'target', color: '#7c3aed', tag: 'Skills' },
   { key: 'crm', name: 'Salesforce', desc: 'Accounts, contacts, leads, opportunities and pipeline.', href: '/salesforce', icon: 'dollar', color: '#0b8bd6', tag: 'CRM' },
@@ -84,6 +86,8 @@ export default function OverviewPage() {
     docs: { value: `${data.docs.pageCount} pages`, label: 'across 4 spaces' },
     itsm: { value: `${data.itsm.summary.open} open`, label: `${data.itsm.summary.slaBreachedCount} SLA breach${data.itsm.summary.slaBreachedCount === 1 ? '' : 'es'} · ${data.itsm.myOpenTickets.length} assigned to you`, tone: data.itsm.summary.slaBreached ? 'red' : undefined },
     people: { value: `${data.people.pendingApprovals.length} approvals`, label: `${data.people.outToday.length} out of office today`, tone: data.people.pendingApprovals.length ? 'amber' : undefined },
+    devices: { value: `${data.devices?.tickets?.active ?? 0} open`, label: `${data.devices?.assets?.assigned ?? 0} devices assigned · ${data.devices?.assets?.inStock ?? 0} in stock`, tone: (data.devices?.tickets?.awaitingApproval || data.devices?.tickets?.awaitingHandover) ? 'amber' : undefined },
+    telegram: { value: `${data.telegram?.messages?.active ?? 0} messages`, label: `${data.telegram?.bots?.active ?? 0} bots · ${data.telegram?.chats?.total ?? 0} chats · ${data.telegram?.updates?.pending ?? 0} pending updates`, tone: data.telegram?.updates?.pending ? 'amber' : undefined },
     training: { value: `${data.training?.courses?.total ?? 0} courses`, label: `${data.training?.enrollments?.completed ?? 0} completed · ${data.training?.enrollments?.completionRate ?? 0}% completion` },
     rooms: { value: `${data.rooms?.rooms?.active ?? 0} rooms`, label: `${data.rooms?.today?.bookings ?? 0} bookings today · ${data.rooms?.today?.utilization ?? 0}% slots used` },
     competency: { value: `${data.competency?.assessments?.finalized ?? 0}/${data.competency?.assessments?.total ?? 0} finalized`, label: `avg score ${data.competency?.assessments?.avgOverallScore ?? '—'} · ${data.competency?.competencies?.active ?? 0} competencies` },
@@ -268,7 +272,7 @@ export default function OverviewPage() {
               <Link href="/mcp" className="small strong">MCP Console</Link>
             </div>
             <div className="card-body">
-              <p className="small muted" style={{ marginBottom: 10 }}>Every system on this page is exposed to AI agents through one MCP endpoint (Streamable HTTP, JSON-RPC 2.0) with 166 tools, plus a matching REST API.</p>
+              <p className="small muted" style={{ marginBottom: 10 }}>Every system on this page is exposed to AI agents through one MCP endpoint (Streamable HTTP, JSON-RPC 2.0) with 204 tools, plus a matching REST API.</p>
               <div className="endpoint-box"><span style={{ color: '#ffb84d' }}>POST</span> {typeof window !== 'undefined' ? window.location.origin : ''}/api/mcp</div>
               <div className="row wrap mt-12" style={{ gap: 6 }}>
                 <Badge tone="green" dot>Stateless Streamable HTTP</Badge>
@@ -341,6 +345,38 @@ export default function OverviewPage() {
                   </div>
                 </Link>
               ))}
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card-header"><div className="card-title"><Icon name="monitor" size={16} style={{ color: '#1f6f8b' }} /> Device provisioning</div><Link href="/devices" className="small strong">Open IT Devices</Link></div>
+            <div className="card-body flush">
+              {(data.devices?.recentTickets || []).slice(0, 5).map((t: any) => (
+                <Link key={t.id} href="/devices" className="dash-item" style={{ color: 'inherit', textDecoration: 'none', alignItems: 'center' }}>
+                  <Badge tone={t.status === 'closed' ? 'green' : t.status === 'cancelled' ? 'gray' : t.status === 'created' ? 'amber' : 'blue'}>{t.status}</Badge>
+                  <div className="grow">
+                    <div className="strong" style={{ fontWeight: 600, fontSize: 13 }}>{t.ticketNo} — {t.employeeName}</div>
+                    <div className="small muted">{t.itemSummary || '—'}</div>
+                  </div>
+                </Link>
+              ))}
+              {(data.devices?.recentTickets || []).length === 0 && <div className="small muted" style={{ padding: 12 }}>No provisioning tickets yet.</div>}
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card-header"><div className="card-title"><Icon name="send" size={16} style={{ color: '#229ed9' }} /> Telegram chats</div><Link href="/telegram" className="small strong">Open Telegram</Link></div>
+            <div className="card-body flush">
+              {(data.telegram?.recentChats || []).slice(0, 5).map((c: any) => (
+                <Link key={c.chatId} href="/telegram" className="dash-item" style={{ color: 'inherit', textDecoration: 'none', alignItems: 'center' }}>
+                  <span className="service-icon" style={{ background: '#229ed9', width: 26, height: 26, borderRadius: c.type === 'private' ? '50%' : 7 }}><Icon name={c.type === 'private' ? 'send' : 'users'} size={13} /></span>
+                  <div className="grow" style={{ minWidth: 0 }}>
+                    <div className="strong truncate" style={{ fontWeight: 600, fontSize: 13 }}>{c.title || `Chat ${c.chatId}`}</div>
+                    <div className="small muted truncate">{c.lastMessage ? `${c.lastMessage.senderName}: ${c.lastMessage.text}` : 'No messages yet'}</div>
+                  </div>
+                </Link>
+              ))}
+              {(data.telegram?.recentChats || []).length === 0 && <div className="small muted" style={{ padding: 12 }}>No Telegram chats yet.</div>}
             </div>
           </div>
         </div>

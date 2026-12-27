@@ -1,0 +1,207 @@
+import { z } from 'zod';
+import { defineTool } from '../define';
+import * as devices from '../../services/devices';
+
+const G = 'Devices';
+const ref = z.union([z.string(), z.number().int()]);
+const deviceType = z.union([z.enum(['case_pc', 'laptop', 'monitor', 'thinclient']), z.string()]).describe('Device type: case_pc (Case PC), laptop (Laptop), monitor (Monitor) or thinclient (ThinClient)');
+const assetStatus = z.enum(['in_stock', 'reserved', 'assigned', 'maintenance', 'retired']);
+const ticketStatus = z.enum(['created', 'checked', 'approved', 'assigned', 'provisioned', 'closed', 'cancelled']);
+const itemInput = z.object({
+  deviceType: deviceType,
+  quantity: z.number().int().min(1).max(10).optional().describe('Defaults to 1'),
+  note: z.string().optional(),
+});
+
+export const devicesTools = [
+  defineTool({
+    name: 'devices_summary',
+    group: G,
+    title: 'Device registry & provisioning dashboard summary',
+    description: 'IT device registry overview: assets by type and status (in stock / reserved / assigned / maintenance / retired), provisioning tickets by workflow status (created, checked, approved, assigned, provisioned, closed, cancelled), employees with devices, recent tickets and the per-employee quota rules (Case PC max 1, Laptop max 1, Monitor max 2 + 1 bonus with ThinClient, ThinClient max 1).',
+    readOnly: true,
+    schema: z.object({}),
+    handler: () => devices.summary(),
+  }),
+  defineTool({
+    name: 'devices_list_assets',
+    group: G,
+    title: 'List device assets in inventory',
+    description: 'List device assets with asset code, device type, brand/model, serial number, status (in_stock, reserved, assigned, maintenance, retired), holder employee, location, purchase/warranty dates and assignment timestamps. Filter by device type, status, holder email or text (asset code, serial, model, holder).',
+    readOnly: true,
+    schema: z.object({
+      deviceType: deviceType.optional(),
+      status: assetStatus.optional(),
+      holder: z.string().optional().describe('Employee email currently holding/reserved/assigned the device'),
+      q: z.string().optional().describe('Search asset code, serial number, brand, model or holder'),
+      limit: z.number().int().min(1).max(500).optional(),
+    }),
+    handler: (a) => devices.listAssets(a),
+  }),
+  defineTool({
+    name: 'devices_get_asset',
+    group: G,
+    title: 'Get a device asset with ticket history',
+    description: 'Get one device asset by id or asset code: full inventory attributes, current holder and provisioning ticket history (assigned/released timestamps and ticket numbers).',
+    readOnly: true,
+    schema: z.object({ asset: ref.describe('Asset id or asset code, e.g. "ACME-LT-0001"') }),
+    handler: (a) => devices.getAsset(a.asset),
+  }),
+  defineTool({
+    name: 'devices_register_asset',
+    group: G,
+    title: 'Register a new device asset in inventory',
+    description: 'Add a device asset to the inventory: device type (case_pc, laptop, monitor, thinclient), serial number, brand/model, location, purchase/warranty dates and notes. If assetCode is omitted an asset code is generated automatically per type (ACME-PC-####, ACME-LT-####, ACME-MN-####, ACME-TC-####). New assets start in_stock (or maintenance).',
+    schema: z.object({
+      assetCode: z.string().optional().describe('Optional unique asset code; auto-generated when omitted'),
+      deviceType: deviceType,
+      brand: z.string().optional(),
+      model: z.string().optional(),
+      serialNumber: z.string().min(1),
+      location: z.string().optional(),
+      purchaseDate: z.string().optional().describe('YYYY-MM-DD'),
+      warrantyUntil: z.string().optional().describe('YYYY-MM-DD'),
+      notes: z.string().optional(),
+      status: z.enum(['in_stock', 'maintenance']).optional().describe('Defaults to in_stock'),
+    }),
+    handler: (a) => devices.registerAsset(a),
+  }),
+  defineTool({
+    name: 'devices_update_asset',
+    group: G,
+    title: 'Update a device asset',
+    description: 'Update descriptive fields of an asset (brand, model, serial number, location, purchase/warranty dates, notes). Status can be set to in_stock, maintenance or retired only while the asset is not reserved/assigned; devices held by the provisioning workflow must be handled through their ticket.',
+    schema: z.object({
+      asset: ref.describe('Asset id or asset code'),
+      brand: z.string().optional(),
+      model: z.string().optional(),
+      serialNumber: z.string().optional(),
+      location: z.string().optional(),
+      purchaseDate: z.string().nullable().optional(),
+      warrantyUntil: z.string().nullable().optional(),
+      notes: z.string().optional(),
+      status: z.enum(['in_stock', 'maintenance', 'retired']).optional(),
+      actor: z.string().optional(),
+    }),
+    handler: (a) => {
+      const { asset, ...patch } = a;
+      return devices.updateAsset(asset, patch);
+    },
+  }),
+  defineTool({
+    name: 'devices_retire_asset',
+    group: G,
+    title: 'Retire a device asset',
+    description: 'Retire an asset (status=retired, retired_at timestamp). Rejected while the asset is reserved or assigned to an employee (cancel/close its ticket first).',
+    destructive: true,
+    schema: z.object({ asset: ref.describe('Asset id or asset code'), note: z.string().optional(), actor: z.string().optional() }),
+    handler: (a) => devices.retireAsset(a.asset, { note: a.note, actor: a.actor }),
+  }),
+  defineTool({
+    name: 'devices_delete_asset',
+    group: G,
+    title: 'Delete a device asset',
+    description: 'Permanently delete a device asset from inventory. Only allowed when the asset is not reserved/assigned and has never appeared in any provisioning ticket; otherwise retire it instead.',
+    destructive: true,
+    schema: z.object({ asset: ref.describe('Asset id or asset code') }),
+    handler: (a) => devices.deleteAsset(a.asset),
+  }),
+  defineTool({
+    name: 'devices_employee_profile',
+    group: G,
+    title: 'Employee device profile, quota and tickets',
+    description: 'Devices and quota of a directory employee: per-type quota (Case PC max 1, Laptop max 1, Monitor max 2 plus 1 bonus while a ThinClient is held, ThinClient max 1) with assigned/reserved/pending counts, active held devices and all provisioning tickets for the employee.',
+    readOnly: true,
+    schema: z.object({ email: z.string().describe('Employee email in the shared directory') }),
+    handler: (a) => devices.employeeProfile(a.email),
+  }),
+  defineTool({
+    name: 'devices_list_tickets',
+    group: G,
+    title: 'List device provisioning tickets',
+    description: 'List device provisioning tickets with ticket number (PRV-YYYY-NNNN), employee, requester, requested items, workflow status (created → checked → approved → assigned → provisioned → closed, or cancelled), timestamps and summary. Filter by status, employee or text.',
+    readOnly: true,
+    schema: z.object({
+      status: ticketStatus.optional(),
+      employee: z.string().optional().describe('Employee email'),
+      q: z.string().optional(),
+      limit: z.number().int().min(1).max(500).optional(),
+    }),
+    handler: (a) => devices.listTickets(a),
+  }),
+  defineTool({
+    name: 'devices_get_ticket',
+    group: G,
+    title: 'Get a device provisioning ticket in detail',
+    description: 'Get one provisioning ticket by id or ticket number (PRV-YYYY-NNNN): employee, requested items, check result (stock + quota validation), assigned device asset codes, workflow timeline events and all email notifications sent for the ticket.',
+    readOnly: true,
+    schema: z.object({ ticket: ref.describe('Ticket id or ticket number, e.g. "PRV-2026-0001"') }),
+    handler: (a) => devices.getTicket(a.ticket),
+  }),
+  defineTool({
+    name: 'devices_create_ticket',
+    group: G,
+    title: 'Create a device provisioning ticket',
+    description: 'Create a provisioning ticket for an employee in the shared directory. List the requested devices as items [{deviceType, quantity, note?}] (case_pc, laptop, monitor, thinclient). Starts in status "created"; next step is devices_check_ticket (stock + quota check). Sends an email notification to the employee.',
+    schema: z.object({
+      employeeEmail: z.string().describe('Employee receiving the devices'),
+      items: z.array(itemInput).min(1).describe('Requested devices, e.g. [{deviceType:"laptop",quantity:1},{deviceType:"monitor",quantity:1}]'),
+      reason: z.string().optional(),
+      actor: z.string().optional(),
+    }),
+    handler: (a) => devices.createTicket(a),
+  }),
+  defineTool({
+    name: 'devices_check_ticket',
+    group: G,
+    title: 'Check stock availability and employee quota for a ticket',
+    description: 'Workflow step 2 (created → checked): verify there is enough in-stock inventory for the requested device types (considering devices held by other checked/approved tickets) and that the employee stays within quota (Case PC 1, Laptop 1, Monitor 2 + 1 when a ThinClient is held, ThinClient 1). On failure the ticket stays created, an event is recorded and the error lists all issues. On success status becomes checked and an email is sent.',
+    schema: z.object({ ticket: ref.describe('Ticket id or ticket number'), actor: z.string().optional() }),
+    handler: (a) => devices.checkTicket(a.ticket, { actor: a.actor }),
+  }),
+  defineTool({
+    name: 'devices_approve_ticket',
+    group: G,
+    title: 'Approve a checked device provisioning ticket',
+    description: 'Workflow step 3 (checked → approved): approve the provisioning ticket after re-validating stock and quota. Optionally record an approval note. Sends an email notification to the employee.',
+    schema: z.object({ ticket: ref.describe('Ticket id or ticket number'), note: z.string().optional(), actor: z.string().optional() }),
+    handler: (a) => devices.approveTicket(a.ticket, { note: a.note, actor: a.actor }),
+  }),
+  defineTool({
+    name: 'devices_assign_assets',
+    group: G,
+    title: 'Assign device asset codes to the employee account',
+    description: 'Workflow step 4 (approved → assigned): pick concrete in-stock assets for every requested item (automatically, or pass assetCodes with exactly the requested device types/counts), mark them reserved for the employee and bind the asset codes to the employee account. Sends an email listing the assigned asset codes.',
+    schema: z.object({
+      ticket: ref.describe('Ticket id or ticket number'),
+      assetCodes: z.array(z.string()).optional().describe('Optional explicit asset codes to assign; must match the requested device types and quantities'),
+      actor: z.string().optional(),
+    }),
+    handler: (a) => devices.assignAssets(a.ticket, { assetCodes: a.assetCodes, actor: a.actor }),
+  }),
+  defineTool({
+    name: 'devices_provision_ticket',
+    group: G,
+    title: 'Provision / hand over the assigned devices',
+    description: 'Workflow step 5 (assigned → provisioned): mark the reserved assets as assigned (handed over) to the employee with provisioned timestamps and email the employee. Requires the ticket to be in status assigned.',
+    schema: z.object({ ticket: ref.describe('Ticket id or ticket number'), actor: z.string().optional() }),
+    handler: (a) => devices.provisionTicket(a.ticket, { actor: a.actor }),
+  }),
+  defineTool({
+    name: 'devices_close_ticket',
+    group: G,
+    title: 'Close a provisioned device provisioning ticket',
+    description: 'Workflow step 6 (provisioned → closed): close the ticket and email the employee that provisioning is complete.',
+    schema: z.object({ ticket: ref.describe('Ticket id or ticket number'), note: z.string().optional(), actor: z.string().optional() }),
+    handler: (a) => devices.closeTicket(a.ticket, { note: a.note, actor: a.actor }),
+  }),
+  defineTool({
+    name: 'devices_cancel_ticket',
+    group: G,
+    title: 'Cancel a device provisioning ticket',
+    description: 'Cancel a provisioning ticket at any stage before it is closed (created, checked, approved, assigned or provisioned). Any reserved/assigned device assets are released back to in_stock and unbound from the employee, the reason is recorded, and a cancellation email is sent to the employee. Pending quota/stock demand is freed immediately.',
+    destructive: true,
+    schema: z.object({ ticket: ref.describe('Ticket id or ticket number'), reason: z.string().optional(), actor: z.string().optional() }),
+    handler: (a) => devices.cancelTicket(a.ticket, { reason: a.reason, actor: a.actor }),
+  }),
+];

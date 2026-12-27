@@ -25,9 +25,11 @@ const SYSTEMS: NavDef[] = [
   { href: '/calendar', label: 'Calendar & Teams', glyph: '', icon: 'calendar', color: '#6b4fd8', short: 'Meetings' },
   { href: '/rooms', label: 'Room Booking', glyph: '', icon: 'door', color: '#0e7490', short: 'Rooms' },
   { href: '/slack', label: 'Slack', glyph: '', icon: 'chat', color: '#4a154b', short: 'Chat' },
+  { href: '/telegram', label: 'Telegram', glyph: '', icon: 'send', color: '#229ed9', short: 'Bots' },
   { href: '/confluence', label: 'Confluence', glyph: '', icon: 'doc', color: '#1868db', short: 'Docs' },
   { href: '/servicenow', label: 'ServiceNow', glyph: '', icon: 'headset', color: '#0b7a80', short: 'ITSM' },
   { href: '/workday', label: 'Workday', glyph: '', icon: 'briefcase', color: '#d35400', short: 'HR' },
+  { href: '/devices', label: 'IT Devices', glyph: '', icon: 'monitor', color: '#1f6f8b', short: 'Assets' },
   { href: '/training', label: 'Training', glyph: '', icon: 'award', color: '#b45309', short: 'LMS' },
   { href: '/competency', label: 'Competency', glyph: '', icon: 'target', color: '#7c3aed', short: 'Skills' },
   { href: '/salesforce', label: 'Salesforce', glyph: '', icon: 'dollar', color: '#0b8bd6', short: 'CRM' },
@@ -69,7 +71,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <button className="menu-btn" onClick={() => setNavOpen((v) => !v)} aria-label="Toggle navigation"><Icon name="menu" size={20} /></button>
         <Link href="/" className="topbar-brand">
           <span className="brand-mark">A</span>
-          <span>Acme Enterprise Cloud</span>
+          <span className="topbar-brand-text">Acme Enterprise Cloud</span>
           <span className="brand-env">Mock Suite</span>
         </Link>
         <div className="topbar-spacer" />
@@ -100,9 +102,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div style={{ margin: '16px 6px 0', padding: '10px 11px', borderRadius: 9, background: 'var(--bg-subtle)', border: '1px solid var(--line-100)' }}>
             <div className="row" style={{ gap: 6 }}>
               <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#2ea043', display: 'inline-block' }} />
-              <span className="tiny strong" style={{ color: 'var(--ink-700)' }}>Mock environment · PostgreSQL</span>
+              <span className="tiny strong" style={{ color: 'var(--ink-700)' }}>Mock environment · SQLite / PostgreSQL</span>
             </div>
-            <div className="tiny muted" style={{ marginTop: 4, lineHeight: 1.4 }}>13 simulated systems · REST API + MCP server · v1.2.0</div>
+            <div className="tiny muted" style={{ marginTop: 4, lineHeight: 1.4 }}>15 simulated systems · REST API + MCP server · v1.4.0</div>
           </div>
         </aside>
 

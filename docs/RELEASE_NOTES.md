@@ -2,14 +2,146 @@
 
 | | |
 |---|---|
-| **Phiên bản mới nhất** | **1.2.0** — Training management + Meeting room booking + Employee competency assessment (đã publish PyPI 2026-12-26) |
-| **Phiên bản trước** | 1.1.1 — SQLite mặc định (đã publish PyPI) · 1.1.0 — xác thực Bearer API key · 1.0.0 — bản phát hành đầu tiên |
+| **Phiên bản mới nhất** | **1.4.0** — Slack conversation tools + mock Telegram (Bot API, bots, chats, updates) (2026-12-27, đã build/test cục bộ, chưa publish PyPI) |
+| **Phiên bản trước** | 1.3.0 — IT Devices (chưa publish) · 1.2.0 — Training/Rooms/Competency (đã publish PyPI) · 1.1.1 — SQLite mặc định · 1.1.0 — xác thực Bearer API key · 1.0.0 — bản đầu tiên |
 | **Nền tảng** | Next.js 16.5 (App Router) · React 19 · TypeScript · Node.js ≥ 22.13 (SQLite mặc định) / ≥ 20 (PostgreSQL) |
 | **Lưu trữ** | **SQLite mặc định** (`~/.mock-mcp/mock-mcp.db`, `node:sqlite`) · **PostgreSQL tùy chọn** (`DATABASE_URL=postgresql://…`) |
 | **Cổng mặc định** | `3050` (UI + REST API + MCP endpoint) |
 | **Phân phối** | Mã nguồn (git) + package PyPI **`mock-mcp`** (`pip install mock-mcp && mock-mcp serve`) — xem mục 8 bên dưới |
 | **Tài liệu MCP** | [`docs/MCP_USAGE.md`](MCP_USAGE.md) |
 | **Tổng quan dự án** | [`README.md`](../README.md) |
+
+---
+
+# v1.4.0 — Slack conversation integration tools & mock Telegram (Bot API + bots)
+
+## 1. Tính năng mới
+
+### 1.1. Slack — nâng cấp cho test tích hợp hội thoại agent ↔ người dùng
+
+Bổ sung 7 MCP tools (tổng Slack **18 tools**) và các API/UI tương ứng:
+
+- **`chat_get_updates`** *(read-only)* — công cụ chính cho vòng lặp hội thoại: poll tin nhắn mới theo cursor `afterId` (dùng `chat_messages.id`) trên mọi channel/DM mà `email` là thành viên hoặc trong một `channel` cụ thể; trả cả top-level message và thread reply (`parentId`); mặc định loại tin do chính listener viết (`includeOwn:true` để lấy cả); hỗ trợ **long-poll `waitSeconds` 0–30 giây** (trả ngay khi có tin mới, hết timeout trả mảng rỗng + cursor); không truyền `afterId` sẽ trả cursor hiện tại + không kèm lịch sử cũ.
+- **`chat_edit_message`** — tác giả sửa nội dung tin nhắn (lưu `editedAt`, `editedBy`); người khác bị từ chối 403.
+- **`chat_delete_message`** *(destructive)* — soft-delete: giữ tombstone `"This message was deleted."`, lưu `deletedAt/deletedBy`; chỉ tác giả được xoá; tin đã xoá không còn trong search.
+- **`chat_add_reaction` / `chat_remove_reaction`** — thêm/bỏ reaction emoji (chấp nhận tên như `thumbsup`/`eyes` hoặc emoji unicode `👍`) theo user; trả `reactionDetails: [{emoji,count,users}]`.
+- **`chat_mark_read` / `chat_list_unread`** — read-state theo channel/DM (`chat_reads.last_read_message_id`); `mark_read` yêu cầu là thành viên; `list_unread` trả `unreadCount` (tin của người khác sau last read, không tính tin đã xoá), `totalUnread` và preview tin cuối.
+- **`clientMsgId`** idempotency cho `chat_post_message` và `chat_send_dm`: retry cùng key trả lại message gốc (`duplicate: true`), tránh gửi trùng khi agent retry.
+- **`chat_list_messages`** hỗ trợ thêm `afterId` để lấy tin mới tăng dần.
+- **REST:** `GET /api/chat/updates`, `GET /api/chat/unread`, `POST /api/chat/channels/:name/read`, `PATCH/DELETE /api/chat/messages/:id`, `POST /api/chat/messages/:id/reactions`, `DELETE /api/chat/messages/:id/reactions/:emoji`; `GET/POST /api/chat/channels/:name/messages` hỗ trợ `afterId`/`clientMsgId`.
+- **UI Slack:** tự refresh mỗi **3 giây** (thay 8s); hiển thị `(edited)`, tombstone tin đã xoá, chip reaction (bấm để toggle) và nút thả nhanh 👍.
+- **Schema:** `chat_messages` thêm `client_msg_id`, `edited_at`, `deleted_at`, `deleted_by`; bảng mới `chat_reads (channel_id, email, last_read_message_id, updated_at)`.
+
+### 1.2. Mock Telegram & bot Telegram (`/telegram`, `/api/telegram/*`, Bot API, 14 MCP tools `telegram_*`)
+
+- **Mô hình mock Telegram:**
+  - `tg_bots`: bot_id Telegram-style (7001001…), username (bắt buộc kết thúc bằng `bot`), tên, **token** dạng `<bot_id>:<secret>`, mô tả, owner (directory user), trạng thái, `last_confirmed_update_id`.
+  - `tg_chats`: chat_id kiểu Telegram (dương cho private, âm cho group/supergroup/channel), type `private/group/supergroup/channel`, title, topic; thành viên trong `tg_chat_members` (user từ directory dùng chung hoặc bot).
+  - `tg_messages`: `message_id` tuần tự trong từng chat, from user/bot, text, `parse_mode`, `reply_to_message_id`, `edited_at`, `deleted_at`.
+  - `tg_updates`: hàng đợi update theo từng bot (payload JSONB theo chuẩn Telegram `{message: {...}}`), có `update_id` tăng dần; khi human gửi tin trong chat có bot, một update được tạo cho **mọi bot active** là thành viên chat.
+  - `tg_chat_actions`: trạng thái `typing`/`upload_photo`… của bot (UI hiển thị ~8 giây).
+- **Bot API tương thích một phần** tại `/api/telegram/bot/<token>/<method>` — trả JSON `{ok:true,result}` / `{ok:false,error_code,description}`, **xác thực bằng bot token trong URL** (không cần API key của suite, giống api.telegram.org):
+  - `getMe`, `getUpdates` (offset xác nhận update cũ, limit 1–100, **long-poll `timeout` 0–30s**, `allowed_updates`), `sendMessage` (`chat_id`, `text`, `parse_mode`, `reply_to_message_id` / `reply_parameters`), `editMessageText`, `deleteMessage` (soft-delete), `sendChatAction`, `getChat`.
+  - Hỗ trợ body JSON, `application/x-www-form-urlencoded`, query string (GET) và multipart field đơn giản.
+- **14 MCP tools `telegram_*`:** `telegram_summary`, `telegram_list_bots` (trả kèm token demo + `apiBasePath`), `telegram_get_me`, `telegram_register_bot`, `telegram_list_chats`, `telegram_get_chat`, `telegram_open_chat` (private với bot/user hoặc tạo group/supergroup/channel + members/bots), `telegram_list_messages`, `telegram_get_updates` (offset + long-poll, trả `nextOffset`/`confirmedOffset`), `telegram_send_message`, `telegram_edit_message`, `telegram_delete_message`, `telegram_send_chat_action`, `telegram_search_messages`.
+- **REST (API key + scope `telegram`):** `GET /api/telegram/summary`, `GET/POST /api/telegram/bots`, `GET /api/telegram/bots/:ref`, `GET/POST /api/telegram/chats`, `GET /api/telegram/chats/:chatId`, `GET/POST /api/telegram/chats/:chatId/messages`, `GET /api/telegram/updates`, `GET /api/telegram/search`.
+- **UI `/telegram`:** layout chat 2 cột kiểu Telegram — sidebar danh sách chats của user đang đăng nhập (private bot/human, group/supergroup), danh sách **mock bots kèm token** (bấm để mở chat), summary tiles (bots, chats, messages, pending updates); khung chat hiển thị tin nhắn có avatar/badge **bot**, reply preview, `(edited)`, trạng thái **typing** của bot; composer gửi tin dạng human (tự refresh 2.5s), nút Reply, modal **New chat** (chọn bot hoặc đồng nghiệp). Tin bot gửi qua MCP/Bot API xuất hiện ngay trên UI và ngược lại tin human trên UI tạo update cho bot.
+- **Tích hợp:** thêm system scope `telegram` (`telegram:read/write/*`) → **18 system scopes**; key Read-only có **18 scope `*:read`** → **96 tool chỉ đọc**; key Full access thấy **204 tool / 18 nhóm**; key Sales assistant vẫn 65 tool. Dashboard thêm card **Telegram**, metric messages/bots/chats/pending updates, panel **Telegram chats**; sidebar **Telegram**, footer `15 simulated systems · v1.4.0`. `search_everything` tìm thêm tin nhắn Telegram.
+- **Database:** thêm 6 bảng `tg_*` + `chat_reads` → tổng **59 bảng** (PostgreSQL `schema.sql` + SQLite `schema.sqlite.sql`); `JSON_FIELDS` thêm `payload`.
+- **Seed:** 3 bots (`@acme_helpdesk_bot`, `@acme_hr_bot`, `@acme_training_bot` với token demo), 4 chats (3 private user↔bot cho Alex/Priya/Lucas + supergroup **Engineering On-call** với 6 users + helpdesk bot), 10 messages, **5 pending updates** (Alex hỏi laptop chậm, Priya hỏi PTO, Lucas hỏi FR-102, 2 tin trong group Engineering On-call).
+
+## 2. Thay đổi hành vi & tương thích
+
+- Không breaking change với hệ thống cũ; các tool Slack cũ giữ nguyên tham số/trả về (chỉ thêm field `editedAt`, `isDeleted`, `reactionDetails` và hỗ trợ thêm `afterId`/`clientMsgId`).
+- API key cũ không có scope `telegram` sẽ không thấy tool `telegram_*` và nhận 403 khi gọi REST `/api/telegram/*`; Bot API `/api/telegram/bot/<token>/<method>` dùng bot token riêng.
+- Schema thay đổi → chạy lại `npm run db:reset` / `mock-mcp seed --yes`.
+- Phiên bản package/app/server nâng lên **1.4.0**.
+
+## 3. Kiểm thử & phát hành
+
+| Hạng mục | Kết quả |
+|---|---|
+| `npm run typecheck` / `npm run build` | Pass (19 trang UI + 21 route API) |
+| `npm run smoke` trên **SQLite mặc định** | **406/406 checks pass** (tăng từ 346; +60 checks Slack conversation & Telegram mock/Bot API) |
+| `npm run smoke` trên **PostgreSQL** | **406/406 checks pass** (đã chuẩn hoá `chatId` BIGINT về number trong Bot API response) |
+| Kiểm thử tương tác UI (Chrome headless) trên SQLite | **63/63 thao tác pass**, 0 lỗi console: Slack gửi tin + reaction + edit + delete tombstone tự refresh; Telegram human nhắn UI → Bot API reply → UI hiện tin bot, New chat modal |
+| Seed | 23 users, 3 Telegram bots, 4 chats, 10 messages, 5 pending updates (cùng 63 device assets, 22 tickets, 8 courses...) |
+| Đóng gói PyPI | Build cục bộ `mock_mcp-1.4.0-py3-none-any.whl` (~4.4 MB) + sdist, `twine check` PASSED; cài venv sạch: `mock-mcp version` 1.4.0, UI `/telegram` 200, 204 tool (Slack 18, Telegram 14), 96 tool read-only, Bot API `getMe` ok, `telegram_summary` 3 bots / 4 chats / 5 pending updates |
+| Phát hành PyPI | **Chưa publish 1.4.0** (bản PyPI mới nhất vẫn là 1.2.0). Khi cần phát hành: commit + `git tag v1.4.0 && git push origin v1.4.0` — workflow đã cập nhật kiểm tra 204 tool + Telegram Bot API `getMe` |
+
+```bash
+# Nâng cấp từ 1.3.x
+npm run db:reset        # hoặc: mock-mcp seed --yes
+npm run build && npm start
+```
+
+---
+
+# v1.3.0 — IT Devices: đăng ký & quản lý cấp phát thiết bị cho nhân viên
+
+## 1. Tính năng mới
+
+### 1.1. Kho thiết bị & hạn mức theo nhân viên (`/devices`, `/api/devices/*`, 17 MCP tools `devices_*`)
+
+- **Kho thiết bị (assets):** mỗi thiết bị có mã tài sản (`assetCode`, tự sinh theo loại nếu bỏ trống: `ACME-PC-####` Case PC, `ACME-LT-####` Laptop, `ACME-MN-####` Monitor, `ACME-TC-####` ThinClient), loại thiết bị (`case_pc`, `laptop`, `monitor`, `thinclient`), hãng/model, serial number (duy nhất), vị trí, ngày mua, hạn bảo hành, ghi chú, trạng thái `in_stock / reserved / assigned / maintenance / retired`, người đang giữ (`holder_email`), thời điểm gán (`assigned_at`) / bàn giao (`provisioned_at`) / thanh lý (`retired_at`). Có lịch sử ticket cấp phát của từng thiết bị.
+- **Hạn mức thiết bị mỗi nhân viên** (tính trên thiết bị `assigned` + `reserved` + các ticket đang mở chưa gán thiết bị `created/checked/approved`):
+  - **Case PC:** tối đa **1** / người
+  - **Laptop:** tối đa **1** / người
+  - **Monitor:** tối đa **2** / người, **cộng thêm 1 Monitor khi nhân viên đang giữ ThinClient** → tối đa **3 Monitor**
+  - **ThinClient:** tối đa **1** / người, mỗi ThinClient đi kèm **+1 Monitor allowance**
+- **Kiểm kho:** khi check ticket, hệ thống trừ đi nhu cầu đang được giữ bởi các ticket `checked/approved` khác cùng loại thiết bị; thiếu kho → báo rõ số lượng yêu cầu, tồn kho, số đang bị giữ và số khả dụng.
+- **Quản lý kho:** đăng ký thiết bị mới (mã tự động hoặc chỉ định), cập nhật thông tin, chuyển `in_stock ↔ maintenance`, thanh lý (`retired`), xoá thiết bị chưa từng có lịch sử ticket. Không cho đổi trạng thái/thanh lý/xoá thiết bị đang `reserved` hoặc `assigned` (phải xử lý qua ticket cấp phát); thiết bị đã có lịch sử ticket chỉ được `retire`, không xoá.
+
+### 1.2. Quy trình cấp phát thiết bị (provisioning ticket)
+
+Mỗi ticket có mã `PRV-YYYY-NNNN`, nhân viên nhận thiết bị (tài khoản trong directory dùng chung), người yêu cầu, lý do, danh sách thiết bị yêu cầu `{deviceType, quantity, note}` và đi qua đúng quy trình:
+
+1. **Tạo ticket** (`created`): `devices_create_ticket` — nhân viên nhận email xác nhận ticket đã tạo (kèm danh sách thiết bị, lý do).
+2. **Kiểm kho + check giới hạn** (`created → checked`): `devices_check_ticket` — kiểm tra đủ tồn kho (trừ demand của ticket checked/approved khác) và không vượt hạn mức (kể cả quy tắc ThinClient +1 Monitor). Nếu fail: ticket vẫn `created`, ghi event `check_failed` kèm chi tiết từng lỗi, không đổi trạng thái; nếu pass: lưu `check_result` (bảng stock/quota), chuyển `checked`, gửi email.
+3. **Approve** (`checked → approved`): `devices_approve_ticket` — kiểm tra lại kho + hạn mức (nếu fail sẽ trả ticket về `created` và ghi event), ghi người duyệt/ghi chú, gửi email.
+4. **Gán mã thiết bị vào tài khoản** (`approved → assigned`): `devices_assign_assets` — chọn thiết bị `in_stock` cụ thể (tự động hoặc truyền `assetCodes` đúng loại/số lượng), chuyển sang `reserved`, gán `holder_email` = nhân viên, ghi `assigned_at`, lưu vào `dev_ticket_assets`; gửi email liệt kê mã thiết bị.
+5. **Cấp phát / bàn giao** (`assigned → provisioned`): `devices_provision_ticket` — chuyển `reserved → assigned`, ghi `provisioned_at`, gửi email xác nhận đã bàn giao.
+6. **Đóng ticket** (`provisioned → closed`): `devices_close_ticket` — ghi `closed_at`, gửi email hoàn tất.
+- **Cancel** (`devices_cancel_ticket` / `DELETE /api/devices/tickets/:ref` / nút Cancel ticket): được phép ở **mọi bước trước khi closed** (`created`, `checked`, `approved`, `assigned`, `provisioned`). Thiết bị `reserved/assigned` của ticket được trả về `in_stock`, gỡ `holder_email`/`assigned_at`/`provisioned_at`, đánh dấu `released_at` trong lịch sử; demand hạn mức/kho được giải phóng ngay; ghi lý do + gửi email thông báo cancel.
+- **Thông báo qua email:** mọi bước (tạo, check pass, approve, gán mã, cấp phát, đóng, cancel) đều gửi email thật vào hệ thống Mail mock (from `david.okafor@acme.com` / IT Asset Desk → inbox nhân viên + bản sent trong mailbox IT Desk), đồng thời lưu event `email_sent` (subject, người nhận, email id, nội dung) trong ticket để xem lại trong drawer/`devices_get_ticket`.
+
+### 1.3. REST API, MCP & UI
+
+- **REST (`/api/devices/*`):** `GET /api/devices` hoặc `/api/devices/assets` (filter `deviceType`, `status`, `holder`, `q`, `limit`), `POST /api/devices/assets`, `GET/PATCH/DELETE /api/devices/assets/:ref`, `POST /api/devices/assets/:ref/retire`; `GET /api/devices/tickets`, `POST /api/devices/tickets`, `GET/DELETE /api/devices/tickets/:ref`, `POST /api/devices/tickets/:ref/check|approve|assign|provision|close|cancel`; `GET /api/devices/employees/:email/profile`; `GET /api/devices/summary`.
+- **MCP (17 tools `devices_*`):** `devices_summary`, `devices_list_assets`, `devices_get_asset`, `devices_register_asset`, `devices_update_asset`, `devices_retire_asset`, `devices_delete_asset`, `devices_employee_profile`, `devices_list_tickets`, `devices_get_ticket`, `devices_create_ticket`, `devices_check_ticket`, `devices_approve_ticket`, `devices_assign_assets`, `devices_provision_ticket`, `devices_close_ticket`, `devices_cancel_ticket`.
+- **UI (`/devices`):**
+  - **Tickets:** summary tiles (assets, stock, reserved/assigned, open tickets, need action, employees with devices); bảng ticket + filter status/tìm kiếm; modal **New ticket** (chọn nhân viên, thêm dòng thiết bị loại + số lượng + ghi chú, lý do, hiển thị quy tắc hạn mức); **drawer ticket** hiển thị thanh tiến trình 6 bước, thông tin ticket/người duyệt/timestamps, kết quả check kho & hạn mức, thiết bị yêu cầu, mã thiết bị đã gán (kèm trạng thái/released), danh sách **Email notifications** (subject/to/email id/body) và **Workflow timeline**; nút hành động theo trạng thái (Check stock & quota → Approve ticket → Assign asset codes → Provision / hand over → Close ticket) và **Cancel ticket** (nhập lý do).
+  - **Inventory:** bảng thiết bị + filter loại/trạng thái/tìm kiếm; nút **Register asset** (mã tự động nếu bỏ trống); **drawer asset** với thông tin chi tiết + lịch sử ticket; nút Edit / Retire / Delete.
+  - **Employees:** chọn nhân viên từ directory dùng chung → **Device quota** 4 thẻ (Case PC, Laptop, Monitor, ThinClient) với thanh tiến độ, assigned/reserved/pending/remaining, badge bonus ThinClient, thiết bị đang giữ, danh sách ticket của nhân viên, chính sách hạn mức.
+- **Dashboard & sidebar:** thêm card **IT Devices**, metric `open tickets / devices assigned / in stock`, panel **Device provisioning** (ticket gần đây), nav item **IT Devices**, icon `monitor`/`box`; footer `14 simulated systems · v1.3.0`.
+- **Phân quyền:** thêm system scope `devices` (`devices:read`, `devices:write`, `devices:*`) → **17 system scopes**; key Read-only mẫu có **17 scope `*:read`** → **86 tool chỉ đọc**; key Full access thấy **183 tool**; key Sales assistant vẫn 65 tool.
+- **Database:** thêm 5 bảng `dev_assets`, `dev_tickets`, `dev_ticket_items`, `dev_ticket_assets`, `dev_ticket_events` → tổng **52 bảng** (PostgreSQL `schema.sql` + SQLite `schema.sqlite.sql`); `JSON_FIELDS` thêm `checkResult`, `details`.
+- **Seed:** thêm **63 thiết bị** (10 Case PC, 19 Laptop, 29 Monitor, 5 ThinClient: 44 assigned, 1 reserved, 14 in_stock, 3 maintenance, 1 retired) và **22 ticket** (16 closed lịch sử + 6 ticket mới ở các trạng thái created/checked/approved/assigned/provisioned/cancelled) + email thông báo trong mailbox; Priya có ThinClient + 3 Monitor (minh hoạ bonus), Lucas có 1 monitor `reserved` chờ bàn giao, Minh có ThinClient đã provision, Ethan chưa có thiết bị với 1 ticket `created`.
+
+## 2. Thay đổi hành vi & tương thích
+
+- Không breaking change với các hệ thống trước; `itsm_summary.slaBreachedCount` giữ nguyên.
+- API key cũ không có scope `devices` sẽ không thấy tool `devices_*` và nhận `403 insufficient_scope` khi gọi REST/tool mới.
+- Schema thay đổi → chạy lại `npm run db:reset` / `mock-mcp seed --yes`.
+- Phiên bản package/app/server nâng lên **1.3.0**.
+
+## 3. Kiểm thử & phát hành
+
+| Hạng mục | Kết quả |
+|---|---|
+| `npm run typecheck` / `npm run build` | Pass (18 trang UI + 19 route API) |
+| `npm run smoke` trên **SQLite mặc định** | **346/346 checks pass** (tăng từ 301; thêm 45 checks cho IT Devices: hạn mức, bonus ThinClient, kiểm kho, full workflow, cancel giải phóng thiết bị, email, inventory CRUD, REST/UI route) |
+| `npm run smoke` trên **PostgreSQL** | **346/346 checks pass** |
+| Kiểm thử tương tác UI (Chrome headless) trên SQLite | **51/51 thao tác pass**, 0 lỗi console: dashboard, IT Devices (tạo ticket, chạy trọn 6 bước + email, cancel sau khi gán, quota failure, register/retire/delete asset, hạn mức Priya 3/3 monitor), Training, Rooms, Competency |
+| Seed | 63 device assets, 22 tickets, 45 ticket-asset links, 23 users |
+| Đóng gói PyPI | Build cục bộ `mock_mcp-1.3.0-py3-none-any.whl` (~4.3 MB) + sdist, `twine check` PASSED; cài venv sạch: `mock-mcp version` 1.3.0, serve UI 200, MCP 401 khi thiếu key, 183 tool (17 Devices), 86 tool read-only, `devices_summary` 63 assets/22 tickets |
+| Phát hành PyPI | **Chưa publish 1.3.0** (bản PyPI mới nhất vẫn là 1.2.0). Khi cần phát hành: commit + `git tag v1.3.0 && git push origin v1.3.0` — workflow đã cập nhật kiểm tra 183 tool + `devices_summary` |
+
+```bash
+# Nâng cấp từ 1.2.x
+npm run db:reset        # hoặc: mock-mcp seed --yes
+npm run build && npm start
+```
 
 ---
 
