@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start -p 3050",
     "typecheck": "tsc --noEmit",
+    "test:unit": "node --import tsx --test \"tests/unit/*.test.ts\"",
     "db:seed": "tsx scripts/seed.ts",
     "db:reset": "tsx scripts/seed.ts --reset",
     "smoke": "node scripts/smoke.mjs",
