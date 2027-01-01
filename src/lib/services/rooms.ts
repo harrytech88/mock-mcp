@@ -1,4 +1,4 @@
-import { query, one } from '../db';
+import { query, one, isSqlite } from '../db';
 import { AppError, badRequest, notFound } from '../errors';
 import { requireUser, userMap, getUser } from './directory';
 
@@ -7,6 +7,9 @@ export const BOOKING_STATUSES = ['confirmed', 'cancelled'] as const;
 export const SLOT_MINUTES = 30;
 
 const LIKE = 'ILIKE';
+
+/** FROM item that expands a JSON array column into rows aliased `a` with a text column `value`. */
+const jsonValues = (col: string) => (isSqlite() ? `json_each(${col}) a` : `jsonb_array_elements_text(${col}) AS a(value)`);
 
 /* ───────────────────────────── time helpers (30-minute blocks) ───────────────────────────── */
 
@@ -154,7 +157,7 @@ export async function listRooms(opts: { minCapacity?: number; location?: string;
   }
   if (opts.amenity) {
     params.push(opts.amenity.trim().toLowerCase());
-    where.push(`EXISTS (SELECT 1 FROM json_each(r.amenities) a WHERE lower(a.value) = $${params.length})`);
+    where.push(`EXISTS (SELECT 1 FROM ${jsonValues('r.amenities')} WHERE lower(a.value) = $${params.length})`);
   }
   if (opts.status) {
     const st = ROOM_STATUSES.find((s) => s === opts.status!.toLowerCase());
@@ -389,7 +392,7 @@ export async function listBookings(opts: {
   }
   if (opts.attendee) {
     params.push(opts.attendee);
-    where.push(`EXISTS (SELECT 1 FROM json_each(b.attendees) a WHERE lower(a.value) = lower($${params.length}))`);
+    where.push(`EXISTS (SELECT 1 FROM ${jsonValues('b.attendees')} WHERE lower(a.value) = lower($${params.length}))`);
   }
   if (!opts.includeCancelled) where.push(`b.status = 'confirmed'`);
   if (opts.q) {
